@@ -1,0 +1,16 @@
+import Foundation
+
+struct Track: Identifiable, Hashable {
+    let id: String
+    let title: String
+    let artistName: String
+    var albumName: String?
+
+    var searchQuery: String {
+        let a = artistName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if a.isEmpty { return t }
+        if t.isEmpty { return a }
+        return "\(a) \(t)"
+    }
+}

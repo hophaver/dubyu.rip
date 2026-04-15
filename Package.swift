@@ -1,0 +1,29 @@
+// swift-tools-version: 5.9
+import PackageDescription
+
+/// Embed Info.plist so `Bundle.main.bundleIdentifier` is set (fixes Xcode “missing main bundle identifier” / window tabs).
+private let embeddedInfoPlistPath = "\(Context.packageDirectory)/Sources/Mp3DuBloader/Info.plist"
+
+let package = Package(
+    name: "Mp3DuBloader",
+    platforms: [.macOS(.v14)],
+    products: [
+        .executable(name: "Mp3DuBloader", targets: ["Mp3DuBloader"])
+    ],
+    targets: [
+        .executableTarget(
+            name: "Mp3DuBloader",
+            path: "Sources/Mp3DuBloader",
+            exclude: ["Info.plist"],
+            resources: [
+                .copy("Resources")
+            ],
+            linkerSettings: [
+                .unsafeFlags([
+                    "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist", "-Xlinker",
+                    embeddedInfoPlistPath
+                ])
+            ]
+        )
+    ]
+)

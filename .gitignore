@@ -1,0 +1,12 @@
+.DS_Store
+.build/
+.swiftpm/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+Secrets.xcconfig
+Secrets.plist
+Sources/Mp3DuBloader/Resources/Secrets.plist
+Resources/Binaries/yt-dlp
+Resources/Binaries/yt-dlp_macos
+Resources/Binaries/ffmpeg
+Resources/Binaries/ffprobe
