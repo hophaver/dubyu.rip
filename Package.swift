@@ -8,7 +8,8 @@ let package = Package(
     name: "dubyu.rip",
     platforms: [.macOS(.v14)],
     products: [
-        .executable(name: "dubyu.rip", targets: ["Mp3DuBloader"])
+        .executable(name: "dubyu.rip", targets: ["Mp3DuBloader"]),
+        .executable(name: "Mp3DuBloader", targets: ["Mp3DuBloader"])
     ],
     targets: [
         .executableTarget(

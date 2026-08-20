@@ -4,10 +4,12 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var model: AppViewModel
+    @StateObject private var updater = AppUpdateManager.shared
 
     private enum SettingsTab: String, CaseIterable, Identifiable {
         case spotify = "Spotify"
         case appleMusic = "Apple Music"
+        case updates = "Updates"
         case activityLog = "Activity Log"
 
         var id: String { rawValue }
@@ -82,6 +84,8 @@ struct SettingsView: View {
                                 spotifySettingsSection
                             case .appleMusic:
                                 appleMusicSettingsSection
+                            case .updates:
+                                updatesSettingsSection
                             case .activityLog:
                                 activityLogSection
                             }
@@ -338,6 +342,211 @@ struct SettingsView: View {
             .padding(12)
             .background(Color.secondary.opacity(0.06))
             .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    // MARK: - Updates Section
+
+    private var updatesSettingsSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            // Header card with app info
+            HStack(spacing: 12) {
+                if let iconURL = Bundle.module.url(forResource: "HeaderIcon", withExtension: "png") ?? Bundle.main.url(forResource: "HeaderIcon", withExtension: "png"),
+                   let nsImg = NSImage(contentsOf: iconURL) {
+                    Image(nsImage: nsImg)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 44, height: 44)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("dubyu.rip")
+                        .font(.title3.weight(.bold))
+                    HStack(spacing: 6) {
+                        Text("Version \(updater.currentVersion)")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+
+                        Text("GitHub Release")
+                            .font(.caption2)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.secondary.opacity(0.12))
+                            .clipShape(Capsule())
+                    }
+                }
+
+                Spacer()
+            }
+            .padding(12)
+            .background(Color.secondary.opacity(0.06))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+
+            // Update status & actions
+            VStack(alignment: .leading, spacing: 12) {
+                switch updater.status {
+                case .idle:
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Check for updates to ensure you have the latest features, improvements, and fixes.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+
+                        Button {
+                            updater.checkForUpdates()
+                        } label: {
+                            Label("Check for Updates", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+
+                case .checking:
+                    HStack(spacing: 10) {
+                        ProgressView()
+                            .scaleEffect(0.8)
+                        Text("Checking GitHub for the latest release…")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 8)
+
+                case .upToDate(let version):
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            Text("dubyu.rip is up to date (v\(version))")
+                                .font(.headline)
+                                .foregroundStyle(.green)
+                        }
+
+                        if let lastChecked = updater.lastCheckedDate {
+                            Text("Last checked: \(lastChecked.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Button("Check Again") {
+                            updater.checkForUpdates()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+
+                case .updateAvailable(let release):
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .foregroundStyle(.blue)
+                            Text("New version available: \(release.tagName)")
+                                .font(.headline)
+                                .foregroundStyle(.blue)
+                        }
+
+                        if let name = release.name, !name.isEmpty {
+                            Text(name)
+                                .font(.subheadline.weight(.semibold))
+                        }
+
+                        if let body = release.body, !body.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Release Notes:")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+
+                                ScrollView {
+                                    Text(body)
+                                        .font(.caption)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(8)
+                                }
+                                .frame(maxHeight: 120)
+                                .background(Color(nsColor: .controlBackgroundColor))
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                            }
+                        }
+
+                        HStack(spacing: 10) {
+                            Button {
+                                updater.downloadAndInstallUpdate(release: release)
+                            } label: {
+                                Label("Download & Install Update", systemImage: "arrow.down.app.fill")
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+
+                            Link("View on GitHub ↗", destination: URL(string: release.htmlUrl)!)
+                                .font(.caption)
+                        }
+                    }
+
+                case .downloading(let progress):
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Downloading update from GitHub…")
+                            .font(.callout.weight(.medium))
+                        ProgressView(value: progress > 0 ? progress : nil)
+                        Text("Extracting and installing new version…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 8)
+
+                case .readyToRestart(let appPath):
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark.seal.fill")
+                                .foregroundStyle(.green)
+                            Text("Update Installed Successfully!")
+                                .font(.headline)
+                                .foregroundStyle(.green)
+                        }
+
+                        Text("The latest version has been downloaded and installed. Restart the app now to finish updating.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        Button {
+                            updater.relaunch(appPath: appPath)
+                        } label: {
+                            Label("Restart dubyu.rip Now", systemImage: "arrow.clockwise.circle.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+
+                case .error(let message):
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                            Text("Update Check Failed")
+                                .font(.headline)
+                                .foregroundStyle(.orange)
+                        }
+
+                        Text(message)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        Button("Retry") {
+                            updater.checkForUpdates()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+            }
+
+            Divider()
+
+            HStack {
+                Text("Repository: github.com/\(AppUpdateManager.repoOwner)/\(AppUpdateManager.repoName)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Link("Releases ↗", destination: URL(string: "https://github.com/\(AppUpdateManager.repoOwner)/\(AppUpdateManager.repoName)/releases")!)
+                    .font(.caption)
+            }
         }
     }
 
