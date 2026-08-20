@@ -5,10 +5,10 @@ import PackageDescription
 private let embeddedInfoPlistPath = "\(Context.packageDirectory)/Sources/Mp3DuBloader/Info.plist"
 
 let package = Package(
-    name: "Mp3DuBloader",
+    name: "dubyu.rip",
     platforms: [.macOS(.v14)],
     products: [
-        .executable(name: "Mp3DuBloader", targets: ["Mp3DuBloader"])
+        .executable(name: "dubyu.rip", targets: ["Mp3DuBloader"])
     ],
     targets: [
         .executableTarget(

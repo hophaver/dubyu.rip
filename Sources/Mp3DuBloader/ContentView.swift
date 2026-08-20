@@ -12,12 +12,20 @@ struct ContentView: View {
                 .ignoresSafeArea()
 
             VStack(alignment: .leading, spacing: 14) {
-                // Top Header: App Title with icon (no border) + clean settings gear at top right
-                HStack {
-                    HStack(spacing: 8) {
-                        Image(systemName: "waveform.circle.fill")
-                            .font(.title2)
-                            .foregroundStyle(.tint)
+                // Top Header: App Title with icon + clean settings gear at top right
+                HStack(alignment: .center) {
+                    HStack(spacing: 9) {
+                        if let iconURL = Bundle.module.url(forResource: "HeaderIcon", withExtension: "png") ?? Bundle.main.url(forResource: "HeaderIcon", withExtension: "png"),
+                           let nsImg = NSImage(contentsOf: iconURL) {
+                            Image(nsImage: nsImg)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 24, height: 24)
+                        } else {
+                            Image(systemName: "waveform.circle.fill")
+                                .font(.system(size: 22, weight: .semibold))
+                                .foregroundStyle(.tint)
+                        }
                         Text("dubyu.rip")
                             .font(.title3.weight(.bold))
                     }
@@ -34,7 +42,7 @@ struct ContentView: View {
                         model.showSettings = true
                     } label: {
                         Image(systemName: "gearshape")
-                            .font(.system(size: 16, weight: .medium))
+                            .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(.secondary)
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
@@ -123,10 +131,9 @@ struct ContentView: View {
                     )
                 }
 
-                // Playlist URL Input Field with Validity Indicator & Spotify Shortening
+                // Playlist URL Input Field with Validity Indicator
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
-                        // Validity Icon
                         validationIcon
                             .padding(.leading, 8)
 
@@ -185,7 +192,7 @@ struct ContentView: View {
                                 model.pasteAlertMessage = nil
                             } label: {
                                 Image(systemName: "xmark")
-                                .font(.caption2)
+                                    .font(.caption2)
                             }
                             .buttonStyle(.plain)
                         }
@@ -193,36 +200,47 @@ struct ContentView: View {
                     }
                 }
 
-                // Options: Format & Destination Folder
-                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                    GridRow {
+                // Options: Format & Destination Folder (Folder name next to Choose... button)
+                HStack(spacing: 16) {
+                    // Format Picker
+                    HStack(spacing: 6) {
                         Text("Format:")
                             .font(.callout.weight(.medium))
-                            .gridColumnAlignment(.trailing)
+                            .foregroundStyle(.secondary)
                         Picker("Format", selection: $model.format) {
                             ForEach(AudioFormat.allCases) { f in
                                 Text(f.label).tag(f)
                             }
                         }
                         .labelsHidden()
+                        .controlSize(.small)
                         .disabled(model.isDownloading)
                     }
 
-                    GridRow {
-                        Text("Folder:")
-                            .font(.callout.weight(.medium))
-                        HStack(spacing: 8) {
-                            Text(model.destinationFolderDisplayName)
-                                .font(.callout.weight(.medium))
-                                .foregroundStyle(model.destinationPath.isEmpty ? .secondary : .primary)
-                                .help(model.destinationPath.isEmpty ? "No folder selected" : model.destinationPath)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                    Spacer()
 
-                            Button("Choose…") {
-                                model.pickDestinationFolder()
+                    // Destination Folder & Choose Button Together
+                    HStack(spacing: 8) {
+                        HStack(spacing: 5) {
+                            Text("Folder:")
+                                .font(.callout.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            HStack(spacing: 4) {
+                                Image(systemName: "folder")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(model.destinationFolderDisplayName)
+                                    .font(.callout.weight(.semibold))
+                                    .foregroundStyle(model.destinationPath.isEmpty ? .secondary : .primary)
                             }
-                            .disabled(model.isDownloading)
                         }
+                        .help(model.destinationPath.isEmpty ? "No folder selected" : model.destinationPath)
+
+                        Button("Choose…") {
+                            model.pickDestinationFolder()
+                        }
+                        .controlSize(.small)
+                        .disabled(model.isDownloading)
                     }
                 }
 
@@ -231,16 +249,22 @@ struct ContentView: View {
                 // Action & Progress bar
                 HStack(spacing: 12) {
                     if model.isDownloading {
-                        Button("Stop Download", role: .destructive) {
+                        Button(role: .destructive) {
                             model.cancelDownloads()
+                        } label: {
+                            Label("Stop Download", systemImage: "stop.fill")
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.red)
+                        .controlSize(.regular)
                     } else {
-                        Button("Download All") {
+                        Button {
                             model.initiateDownloads()
+                        } label: {
+                            Label("Download All", systemImage: "arrow.down.circle.fill")
                         }
                         .buttonStyle(.borderedProminent)
+                        .controlSize(.regular)
                         .disabled(model.tracks.isEmpty || model.isDownloading || model.isLoadingPlaylist)
                     }
 
@@ -252,17 +276,25 @@ struct ContentView: View {
                         .progressViewStyle(.linear)
 
                         Text("\(model.completedCount) / \(model.totalCount)")
-                            .font(.callout.monospacedDigit())
+                            .font(.callout.monospacedDigit().weight(.medium))
                             .foregroundStyle(.secondary)
                     }
                 }
 
-                // Tracks Header
-                HStack {
-                    Text("Tracks (\(model.tracks.count))")
+                // Tracks Header with Pill Badge
+                HStack(spacing: 8) {
+                    Text("Tracks")
                         .font(.headline)
+                    Text("\(model.tracks.count)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.secondary.opacity(0.12))
+                        .clipShape(Capsule())
                     Spacer()
                 }
+                .padding(.top, 2)
 
                 // Main Content: Track List
                 trackListView
@@ -271,7 +303,7 @@ struct ContentView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay(
                         RoundedRectangle(cornerRadius: 8)
-                            .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+                            .stroke(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 1)
                     )
 
                 // Footer with Status message & Open Folder Button in Bottom Right Corner
@@ -297,7 +329,7 @@ struct ContentView: View {
             }
             .padding(18)
         }
-        .frame(minWidth: 540, minHeight: 600)
+        .frame(width: 540, height: 640)
         .background(WindowTitleHider())
         .onAppear {
             model.refreshConfiguredSources()
@@ -353,7 +385,7 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Window Title Hider & Seamless Color
+    // MARK: - Window Title Hider & Non-Resizable Window Setup
 
     private struct WindowTitleHider: NSViewRepresentable {
         func makeNSView(context: Context) -> NSView {
@@ -364,6 +396,9 @@ struct ContentView: View {
                     window.titleVisibility = .hidden
                     window.titlebarAppearsTransparent = true
                     window.styleMask.insert(.fullSizeContentView)
+                    window.styleMask.remove(.resizable)
+                    window.minSize = NSSize(width: 540, height: 640)
+                    window.maxSize = NSSize(width: 540, height: 640)
                     window.isOpaque = false
                     window.backgroundColor = NSColor.windowBackgroundColor
                 }
@@ -378,6 +413,9 @@ struct ContentView: View {
                     window.titleVisibility = .hidden
                     window.titlebarAppearsTransparent = true
                     window.styleMask.insert(.fullSizeContentView)
+                    window.styleMask.remove(.resizable)
+                    window.minSize = NSSize(width: 540, height: 640)
+                    window.maxSize = NSSize(width: 540, height: 640)
                     window.isOpaque = false
                     window.backgroundColor = NSColor.windowBackgroundColor
                 }

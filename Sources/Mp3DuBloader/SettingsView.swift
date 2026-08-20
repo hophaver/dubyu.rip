@@ -5,10 +5,12 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var model: AppViewModel
 
-    private enum SettingsTab: Hashable {
-        case spotify
-        case appleMusic
-        case activityLog
+    private enum SettingsTab: String, CaseIterable, Identifiable {
+        case spotify = "Spotify"
+        case appleMusic = "Apple Music"
+        case activityLog = "Activity Log"
+
+        var id: String { rawValue }
     }
 
     @State private var selectedTab: SettingsTab = .spotify
@@ -28,92 +30,76 @@ struct SettingsView: View {
     @State private var appleStatus: String = ""
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Header
-            HStack {
-                Text("Settings")
-                    .font(.title2.weight(.bold))
-                Spacer()
-                Button("Done") {
-                    model.refreshConfiguredSources()
-                    dismiss()
+        ZStack {
+            Color(nsColor: .windowBackgroundColor)
+                .ignoresSafeArea()
+
+            VStack(alignment: .leading, spacing: 14) {
+                // Header
+                HStack(alignment: .center) {
+                    HStack(spacing: 9) {
+                        if let iconURL = Bundle.module.url(forResource: "HeaderIcon", withExtension: "png") ?? Bundle.main.url(forResource: "HeaderIcon", withExtension: "png"),
+                           let nsImg = NSImage(contentsOf: iconURL) {
+                            Image(nsImage: nsImg)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 24, height: 24)
+                        } else {
+                            Image(systemName: "waveform.circle.fill")
+                                .font(.system(size: 22, weight: .semibold))
+                                .foregroundStyle(.tint)
+                        }
+                        Text("Settings")
+                            .font(.title3.weight(.bold))
+                    }
+
+                    Spacer()
+
+                    Button("Done") {
+                        model.refreshConfiguredSources()
+                        dismiss()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .keyboardShortcut(.defaultAction)
                 }
-                .keyboardShortcut(.defaultAction)
+
+                // Segmented Tab Selector
+                Picker("Tab", selection: $selectedTab) {
+                    ForEach(SettingsTab.allCases) { tab in
+                        Text(tab.rawValue).tag(tab)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+
+                // Detail Content Card
+                VStack(alignment: .leading, spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            switch selectedTab {
+                            case .spotify:
+                                spotifySettingsSection
+                            case .appleMusic:
+                                appleMusicSettingsSection
+                            case .activityLog:
+                                activityLogSection
+                            }
+                        }
+                        .padding(16)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(nsColor: .textBackgroundColor))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 1)
+                )
             }
-            .padding(20)
-
-            Divider()
-
-            HSplitView {
-                // Left navigation
-                List(selection: $selectedTab) {
-                    Section("Music Sources") {
-                        NavigationLink(value: SettingsTab.spotify) {
-                            HStack {
-                                Text("Spotify")
-                                Spacer()
-                                if AppSecretsLoader.isSpotifyConfigured() {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(.green)
-                                        .font(.caption)
-                                } else {
-                                    Image(systemName: "exclamationmark.circle")
-                                        .foregroundStyle(.orange)
-                                        .font(.caption)
-                                }
-                            }
-                        }
-                        .tag(SettingsTab.spotify)
-
-                        NavigationLink(value: SettingsTab.appleMusic) {
-                            HStack {
-                                Text("Apple Music")
-                                Spacer()
-                                if AppSecretsLoader.isAppleMusicConfigured() {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(.green)
-                                        .font(.caption)
-                                } else {
-                                    Image(systemName: "exclamationmark.circle")
-                                        .foregroundStyle(.orange)
-                                        .font(.caption)
-                                }
-                            }
-                        }
-                        .tag(SettingsTab.appleMusic)
-                    }
-
-                    Section("Diagnostics") {
-                        NavigationLink(value: SettingsTab.activityLog) {
-                            HStack {
-                                Label("Activity Log", systemImage: "doc.text")
-                                Spacer()
-                            }
-                        }
-                        .tag(SettingsTab.activityLog)
-                    }
-                }
-                .frame(minWidth: 160, maxWidth: 200)
-                .listStyle(.sidebar)
-
-                // Right detail setup form
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        switch selectedTab {
-                        case .spotify:
-                            spotifySettingsSection
-                        case .appleMusic:
-                            appleMusicSettingsSection
-                        case .activityLog:
-                            activityLogSection
-                        }
-                    }
-                    .padding(22)
-                }
-                .frame(minWidth: 380)
-            }
+            .padding(18)
         }
-        .frame(minWidth: 580, minHeight: 480)
+        .frame(width: 520, height: 580)
         .onAppear {
             loadCurrentSecrets()
         }
@@ -125,10 +111,10 @@ struct SettingsView: View {
     // MARK: - Spotify Form
 
     private var spotifySettingsSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Spotify Configuration")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Spotify API Credentials")
                         .font(.headline)
                     Text("Required for loading public Spotify playlist tracks.")
                         .font(.caption)
@@ -158,6 +144,7 @@ struct SettingsView: View {
                         showSpotifySecret.toggle()
                     } label: {
                         Image(systemName: showSpotifySecret ? "eye.slash" : "eye")
+                            .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.borderless)
                 }
@@ -200,6 +187,7 @@ struct SettingsView: View {
                     spotifyStatus = "Spotify credentials saved successfully!"
                 }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.small)
                 .disabled(spotifyClientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                           spotifyClientSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
@@ -212,6 +200,7 @@ struct SettingsView: View {
                         spotifyStatus = "Cleared Spotify credentials."
                     }
                     .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
             }
 
@@ -239,17 +228,17 @@ struct SettingsView: View {
                     .font(.caption)
             }
             .padding(12)
-            .background(Color.secondary.opacity(0.08))
-            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .background(Color.secondary.opacity(0.06))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
         }
     }
 
     // MARK: - Apple Music Form
 
     private var appleMusicSettingsSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text("Apple MusicKit Configuration")
                         .font(.headline)
                     Text("Required for fetching Apple Music catalog playlists.")
@@ -285,7 +274,7 @@ struct SettingsView: View {
                     .font(.system(.caption, design: .monospaced))
                     .frame(height: 90)
                     .padding(4)
-                    .background(Color(nsColor: .textBackgroundColor))
+                    .background(Color(nsColor: .controlBackgroundColor))
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .overlay(
                         RoundedRectangle(cornerRadius: 6)
@@ -304,6 +293,7 @@ struct SettingsView: View {
                     appleStatus = "Apple Music credentials saved successfully!"
                 }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.small)
                 .disabled(appleTeamId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                           appleKeyId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                           applePrivateKeyPEM.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -318,6 +308,7 @@ struct SettingsView: View {
                         appleStatus = "Cleared Apple Music credentials."
                     }
                     .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
             }
 
@@ -345,17 +336,17 @@ struct SettingsView: View {
                     .font(.caption)
             }
             .padding(12)
-            .background(Color.secondary.opacity(0.08))
-            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .background(Color.secondary.opacity(0.06))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
         }
     }
 
     // MARK: - Activity Log Section
 
     private var activityLogSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text("Activity Log")
                         .font(.headline)
                     Text("Process output and download diagnostics.")
@@ -376,7 +367,7 @@ struct SettingsView: View {
                     }
                     .controlSize(.small)
 
-                    Button("Clear Log") {
+                    Button("Clear") {
                         model.clearLog()
                     }
                     .controlSize(.small)
@@ -384,18 +375,18 @@ struct SettingsView: View {
             }
 
             ScrollView {
-                Text(model.logText.isEmpty ? "No log activity yet." : model.logText)
+                Text(model.logText.isEmpty ? "No log activity recorded yet." : model.logText)
                     .font(.system(.caption, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
+                    .padding(8)
                     .textSelection(.enabled)
             }
             .frame(minHeight: 280)
-            .background(Color(nsColor: .textBackgroundColor))
+            .background(Color(nsColor: .controlBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
-                    .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+                    .stroke(Color(nsColor: .separatorColor).opacity(0.4), lineWidth: 1)
             )
         }
     }
@@ -428,15 +419,6 @@ struct SettingsView: View {
             .padding(.vertical, 3)
             .background(Color.orange.opacity(0.12))
             .clipShape(Capsule())
-        }
-    }
-
-    private func isConfigured(_ source: PlaylistSource) -> Bool {
-        switch source {
-        case .spotify:
-            return AppSecretsLoader.isSpotifyConfigured()
-        case .appleMusic:
-            return AppSecretsLoader.isAppleMusicConfigured()
         }
     }
 
