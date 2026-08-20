@@ -33,7 +33,19 @@ enum AppSecretsLoader {
         static let appleMusicKeyId = "apple_music_key_id"
         static let appleMusicPrivateKeyPEM = "apple_music_private_key_pem"
         static let appleMusicPrivateKeyPath = "apple_music_private_key_path"
+        static let githubToken = "github_token"
         static let enabledSources = "enabled_playlist_sources"
+    }
+
+    static func githubToken() -> String? {
+        if let u = userDefaultsStr(Keys.githubToken) { return u }
+        if let e = envStr("GH_TOKEN") ?? envStr("GITHUB_TOKEN") { return e }
+        if let d = plistDictionary(), let p = plistStr(d, "GITHUB_TOKEN") as String?, !p.isEmpty { return p }
+        return nil
+    }
+
+    static func saveGithubToken(_ token: String) {
+        UserDefaults.standard.set(token.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Keys.githubToken)
     }
 
     private static func plistDictionary() -> [String: Any]? {

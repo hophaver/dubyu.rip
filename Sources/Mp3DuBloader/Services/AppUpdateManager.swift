@@ -100,6 +100,9 @@ public final class AppUpdateManager: ObservableObject {
         var request = URLRequest(url: url)
         request.setValue("application/vnd.github.v3+json", forHTTPHeaderField: "Accept")
         request.setValue("dubyu.rip-updater", forHTTPHeaderField: "User-Agent")
+        if let token = AppSecretsLoader.githubToken(), !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
         request.timeoutInterval = 15
 
         Task {
