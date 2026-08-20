@@ -9,7 +9,7 @@ enum DestinationTrackIndexError: Error {
 struct DestinationTrackIndex: Sendable {
     private(set) var keys: Set<String>
 
-    init(keys: Set<String>) {
+    init(keys: Set<String> = []) {
         self.keys = keys
     }
 
@@ -19,6 +19,81 @@ struct DestinationTrackIndex: Sendable {
 
     func contains(track: Track) -> Bool {
         keys.contains(TrackKey.canonicalKey(artist: track.artistName, title: track.title))
+    }
+
+    /// Finds the on-disk file URL for a given track in the folder
+    static func findFileURL(for track: Track, in folder: URL) async -> URL? {
+        let fileURLs = collectAudioFiles(in: folder)
+        let targetKey = TrackKey.canonicalKey(artist: track.artistName, title: track.title)
+        let normArtist = TrackKey.normalize(track.artistName)
+        let normTitle = TrackKey.normalize(track.title)
+
+        // Pass 1: exact tag or parsed filename canonical match
+        for fileURL in fileURLs {
+            if let tagged = await readTags(url: fileURL) {
+                let key = TrackKey.canonicalKey(artist: tagged.artist, title: tagged.title)
+                if key == targetKey {
+                    return fileURL
+                }
+            }
+
+            if let parsed = parseFilenameArtistTitle(fileURL.lastPathComponent) {
+                let key = TrackKey.canonicalKey(artist: parsed.artist, title: parsed.title)
+                if key == targetKey {
+                    return fileURL
+                }
+            }
+        }
+
+        // Pass 2: normalized filename substring matching
+        for fileURL in fileURLs {
+            let baseNorm = TrackKey.normalize((fileURL.lastPathComponent as NSString).deletingPathExtension)
+            if !normArtist.isEmpty, !normTitle.isEmpty {
+                if baseNorm.contains(normArtist) && baseNorm.contains(normTitle) {
+                    return fileURL
+                }
+            }
+        }
+
+        return nil
+    }
+
+    /// Deletes any audio files associated with this track in the destination directory
+    @discardableResult
+    static func deleteAudioFiles(for track: Track, in folder: URL) async -> [URL] {
+        let fileURLs = collectAudioFiles(in: folder)
+        let targetKey = TrackKey.canonicalKey(artist: track.artistName, title: track.title)
+        let normArtist = TrackKey.normalize(track.artistName)
+        let normTitle = TrackKey.normalize(track.title)
+        var deleted: [URL] = []
+
+        for fileURL in fileURLs {
+            var shouldDelete = false
+            if let tagged = await readTags(url: fileURL) {
+                if TrackKey.canonicalKey(artist: tagged.artist, title: tagged.title) == targetKey {
+                    shouldDelete = true
+                }
+            }
+
+            if !shouldDelete, let parsed = parseFilenameArtistTitle(fileURL.lastPathComponent) {
+                if TrackKey.canonicalKey(artist: parsed.artist, title: parsed.title) == targetKey {
+                    shouldDelete = true
+                }
+            }
+
+            if !shouldDelete {
+                let baseNorm = TrackKey.normalize((fileURL.lastPathComponent as NSString).deletingPathExtension)
+                if !normArtist.isEmpty, !normTitle.isEmpty, baseNorm.contains(normArtist), baseNorm.contains(normTitle) {
+                    shouldDelete = true
+                }
+            }
+
+            if shouldDelete {
+                try? FileManager.default.removeItem(at: fileURL)
+                deleted.append(fileURL)
+            }
+        }
+        return deleted
     }
 
     static func build(folder: URL) async throws -> DestinationTrackIndex {
@@ -85,13 +160,15 @@ struct DestinationTrackIndex: Sendable {
         for item in items {
             guard let key = item.commonKey else { continue }
             if key == .commonKeyArtist {
-                artist = item.stringValue
+                artist = try? await item.load(.stringValue)
             } else if key == .commonKeyTitle {
-                title = item.stringValue
+                title = try? await item.load(.stringValue)
             }
         }
 
-        if let a = artist, let t = title, !a.isEmpty, !t.isEmpty {
+        if let a = artist?.trimmingCharacters(in: .whitespacesAndNewlines),
+           let t = title?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !a.isEmpty, !t.isEmpty {
             return (a, t)
         }
         return nil

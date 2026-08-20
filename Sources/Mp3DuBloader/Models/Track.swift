@@ -1,6 +1,14 @@
 import Foundation
 
-struct Track: Identifiable, Hashable {
+enum TrackDownloadStatus: Hashable, Sendable {
+    case queued
+    case downloading(progress: Double)
+    case completed
+    case skipped
+    case failed(String)
+}
+
+struct Track: Identifiable, Hashable, Sendable {
     let id: String
     let title: String
     let artistName: String

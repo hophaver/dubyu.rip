@@ -24,6 +24,11 @@ let package = Package(
                     embeddedInfoPlistPath
                 ])
             ]
+        ),
+        .testTarget(
+            name: "Mp3DuBloaderTests",
+            dependencies: ["Mp3DuBloader"],
+            path: "Tests/Mp3DuBloaderTests"
         )
     ]
 )

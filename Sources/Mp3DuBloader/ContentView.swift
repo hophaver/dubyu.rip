@@ -3,84 +3,675 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppViewModel
+    @FocusState private var isURLFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Playlist downloader")
-                .font(.title2.weight(.semibold))
+        ZStack {
+            // Seamless background matching entire window behind titlebar
+            Color(nsColor: .windowBackgroundColor)
+                .ignoresSafeArea()
 
-            Picker("Source", selection: $model.source) {
-                ForEach(PlaylistSource.allCases) { s in
-                    Text(s.title).tag(s)
+            VStack(alignment: .leading, spacing: 14) {
+                // Top Header: App Title with icon (no border) + clean settings gear at top right
+                HStack {
+                    HStack(spacing: 8) {
+                        Image(systemName: "waveform.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(.tint)
+                        Text("dubyu.rip")
+                            .font(.title3.weight(.bold))
+                    }
+
+                    Spacer()
+
+                    if model.isLoadingPlaylist {
+                        ProgressView()
+                            .scaleEffect(0.7)
+                            .padding(.trailing, 6)
+                    }
+
+                    Button {
+                        model.showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Settings & Activity Log (⌘,)")
+                }
+
+                // Removable Drive Notification Banner
+                if let drive = model.detectedRemovableDrive {
+                    HStack(spacing: 12) {
+                        Image(systemName: "externaldrive.badge.plus")
+                            .font(.title2)
+                            .foregroundStyle(.blue)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Removable drive detected: **\(drive.name)**")
+                                .font(.callout.weight(.medium))
+                            Text("Would you like to set this drive as your download destination?")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Use Drive") {
+                            model.acceptRemovableDrive(drive)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+
+                        Button("Dismiss") {
+                            model.dismissRemovableDrive()
+                        }
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                    }
+                    .padding(10)
+                    .background(Color.blue.opacity(0.1))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(Color.blue.opacity(0.3), lineWidth: 1)
+                    )
+                }
+
+                // Configured Sources Selector
+                if model.configuredSources.count > 1 {
+                    Picker("Source", selection: $model.source) {
+                        ForEach(model.configuredSources) { s in
+                            Text(s.title).tag(s)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(model.isLoadingPlaylist || model.isDownloading)
+                } else if let onlySource = model.configuredSources.first {
+                    HStack(spacing: 6) {
+                        Text("Source:")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        Text(onlySource.title)
+                            .font(.callout.weight(.semibold))
+                        Spacer()
+                    }
+                } else {
+                    HStack(spacing: 10) {
+                        Image(systemName: "key.fill")
+                            .foregroundStyle(.orange)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("No music sources configured yet.")
+                                .font(.callout.weight(.medium))
+                            Text("Set up Spotify or Apple Music in Settings to load playlists.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Open Settings") {
+                            model.showSettings = true
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                    .padding(10)
+                    .background(Color.orange.opacity(0.1))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(Color.orange.opacity(0.3), lineWidth: 1)
+                    )
+                }
+
+                // Playlist URL Input Field with Validity Indicator & Spotify Shortening
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        // Validity Icon
+                        validationIcon
+                            .padding(.leading, 8)
+
+                        TextField("Playlist URL", text: $model.playlistURL)
+                            .textFieldStyle(.plain)
+                            .focused($isURLFocused)
+                            .disabled(model.isLoadingPlaylist || model.isDownloading)
+
+                        if !model.playlistURL.isEmpty {
+                            Button {
+                                model.playlistURL = ""
+                                model.clearTracks()
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        Button {
+                            model.pasteFromClipboard()
+                        } label: {
+                            Label("Paste", systemImage: "doc.on.clipboard")
+                        }
+                        .controlSize(.small)
+                        .disabled(model.isLoadingPlaylist || model.isDownloading)
+
+                        Button("Load") {
+                            isURLFocused = false
+                            model.loadPlaylist()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(model.isLoadingPlaylist || model.isDownloading || model.playlistURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    .padding(6)
+                    .background(Color(nsColor: .controlBackgroundColor))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(borderValidationColor, lineWidth: 1)
+                    )
+
+                    // Paste Alert Banner
+                    if let alertMsg = model.pasteAlertMessage {
+                        HStack {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                                .font(.caption)
+                            Text(alertMsg)
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                            Spacer()
+                            Button {
+                                model.pasteAlertMessage = nil
+                            } label: {
+                                Image(systemName: "xmark")
+                                .font(.caption2)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 8)
+                    }
+                }
+
+                // Options: Format & Destination Folder
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                    GridRow {
+                        Text("Format:")
+                            .font(.callout.weight(.medium))
+                            .gridColumnAlignment(.trailing)
+                        Picker("Format", selection: $model.format) {
+                            ForEach(AudioFormat.allCases) { f in
+                                Text(f.label).tag(f)
+                            }
+                        }
+                        .labelsHidden()
+                        .disabled(model.isDownloading)
+                    }
+
+                    GridRow {
+                        Text("Folder:")
+                            .font(.callout.weight(.medium))
+                        HStack(spacing: 8) {
+                            Text(model.destinationFolderDisplayName)
+                                .font(.callout.weight(.medium))
+                                .foregroundStyle(model.destinationPath.isEmpty ? .secondary : .primary)
+                                .help(model.destinationPath.isEmpty ? "No folder selected" : model.destinationPath)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                            Button("Choose…") {
+                                model.pickDestinationFolder()
+                            }
+                            .disabled(model.isDownloading)
+                        }
+                    }
+                }
+
+                Divider()
+
+                // Action & Progress bar
+                HStack(spacing: 12) {
+                    if model.isDownloading {
+                        Button("Stop Download", role: .destructive) {
+                            model.cancelDownloads()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.red)
+                    } else {
+                        Button("Download All") {
+                            model.initiateDownloads()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.tracks.isEmpty || model.isDownloading || model.isLoadingPlaylist)
+                    }
+
+                    if model.totalCount > 0 {
+                        ProgressView(
+                            value: Double(model.completedCount),
+                            total: Double(max(1, model.totalCount))
+                        )
+                        .progressViewStyle(.linear)
+
+                        Text("\(model.completedCount) / \(model.totalCount)")
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                // Tracks Header
+                HStack {
+                    Text("Tracks (\(model.tracks.count))")
+                        .font(.headline)
+                    Spacer()
+                }
+
+                // Main Content: Track List
+                trackListView
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(nsColor: .textBackgroundColor))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+                    )
+
+                // Footer with Status message & Open Folder Button in Bottom Right Corner
+                HStack(alignment: .center) {
+                    if !model.statusMessage.isEmpty {
+                        Text(model.statusMessage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+
+                    if !model.destinationPath.isEmpty {
+                        Button {
+                            model.revealDestinationFolder()
+                        } label: {
+                            Label("Open Folder", systemImage: "folder")
+                        }
+                        .controlSize(.small)
+                        .help("Reveal destination folder in Finder")
+                    }
                 }
             }
-            .pickerStyle(.segmented)
-
-            TextField("Public playlist URL", text: $model.playlistURL)
-                .textFieldStyle(.roundedBorder)
-
-            HStack {
-                Button("Load playlist") {
-                    model.loadPlaylist()
-                }
-                .disabled(model.isLoadingPlaylist || model.isDownloading)
-
-                if model.isLoadingPlaylist {
-                    ProgressView()
-                        .scaleEffect(0.7)
-                }
-            }
-
-            Picker("Format", selection: $model.format) {
-                ForEach(AudioFormat.allCases) { f in
-                    Text(f.label).tag(f)
-                }
-            }
-
-            HStack(alignment: .firstTextBaseline) {
-                Text(model.destinationPath.isEmpty ? "No folder selected" : model.destinationPath)
-                    .font(.callout)
-                    .foregroundStyle(model.destinationPath.isEmpty ? .secondary : .primary)
-                    .lineLimit(2)
-                Spacer(minLength: 8)
-                Button("Choose folder…") {
-                    model.pickDestinationFolder()
-                }
-                .disabled(model.isDownloading)
-            }
-
-            HStack {
-                Button("Download") {
-                    model.startDownloads()
-                }
-                .disabled(model.isDownloading || model.isLoadingPlaylist || model.tracks.isEmpty)
-
-                if model.isDownloading || model.totalCount > 0 {
-                    Text("\(model.completedCount) / \(model.totalCount)")
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            if !model.statusMessage.isEmpty {
-                Text(model.statusMessage)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-
-            Text("Log")
-                .font(.headline)
-            ScrollView {
-                Text(model.logText.isEmpty ? "—" : model.logText)
-                    .font(.system(.caption, design: .monospaced))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-            }
-            .padding(8)
-            .background(Color(nsColor: .textBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .padding(18)
         }
-        .padding(20)
-        .frame(minWidth: 480, minHeight: 520)
+        .frame(minWidth: 540, minHeight: 600)
+        .background(WindowTitleHider())
+        .onAppear {
+            model.refreshConfiguredSources()
+            model.updateTrackFileURLs()
+        }
+        .alert("Duplicate Tracks Found", isPresented: $model.showDuplicateAlert) {
+            Button("Download New Only") {
+                model.startDownloads()
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            if let info = model.duplicateWarning {
+                Text("Found \(info.duplicateCount) existing track(s) in \(model.destinationFolderDisplayName) out of \(info.totalCount) tracks.\n\nExisting files will be skipped automatically to avoid duplicates. Would you like to proceed?")
+            }
+        }
+        .sheet(isPresented: $model.showSettings) {
+            SettingsView()
+                .environmentObject(model)
+        }
+    }
+
+    // MARK: - Validation Indicators
+
+    @ViewBuilder
+    private var validationIcon: some View {
+        switch model.linkValidationState {
+        case .empty:
+            Image(systemName: "link")
+                .foregroundStyle(.secondary)
+        case .validSpotify:
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+                .help("Valid Spotify Playlist Link")
+        case .validAppleMusic:
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+                .help("Valid Apple Music Playlist Link")
+        case .invalid:
+            Image(systemName: "exclamationmark.circle.fill")
+                .foregroundStyle(.orange)
+                .help("Invalid or unsupported playlist URL")
+        }
+    }
+
+    private var borderValidationColor: Color {
+        switch model.linkValidationState {
+        case .empty:
+            return Color(nsColor: .separatorColor)
+        case .validSpotify, .validAppleMusic:
+            return Color.green.opacity(0.4)
+        case .invalid:
+            return Color.orange.opacity(0.5)
+        }
+    }
+
+    // MARK: - Window Title Hider & Seamless Color
+
+    private struct WindowTitleHider: NSViewRepresentable {
+        func makeNSView(context: Context) -> NSView {
+            let view = NSView()
+            DispatchQueue.main.async {
+                if let window = view.window {
+                    window.title = ""
+                    window.titleVisibility = .hidden
+                    window.titlebarAppearsTransparent = true
+                    window.styleMask.insert(.fullSizeContentView)
+                    window.isOpaque = false
+                    window.backgroundColor = NSColor.windowBackgroundColor
+                }
+            }
+            return view
+        }
+
+        func updateNSView(_ nsView: NSView, context: Context) {
+            DispatchQueue.main.async {
+                if let window = nsView.window {
+                    window.title = ""
+                    window.titleVisibility = .hidden
+                    window.titlebarAppearsTransparent = true
+                    window.styleMask.insert(.fullSizeContentView)
+                    window.isOpaque = false
+                    window.backgroundColor = NSColor.windowBackgroundColor
+                }
+            }
+        }
+    }
+
+    // MARK: - Track List & Donut Progress & In-App Playback
+
+    private var trackListView: some View {
+        Group {
+            if model.tracks.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "music.note.list")
+                        .font(.system(size: 32))
+                        .foregroundStyle(.tertiary)
+                    Text("No tracks loaded")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Text("Enter a playlist URL or click Paste.")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List {
+                    ForEach(Array(model.tracks.enumerated()), id: \.element.id) { index, track in
+                        TrackRowView(
+                            model: model,
+                            player: model.audioPlayer,
+                            index: index,
+                            track: track
+                        )
+                    }
+                }
+                .listStyle(.plain)
+            }
+        }
     }
 }
+
+// MARK: - Track Row View
+
+struct TrackRowView: View {
+    @ObservedObject var model: AppViewModel
+    @ObservedObject var player: AudioPlayerManager
+    let index: Int
+    let track: Track
+
+    var isPlayable: Bool {
+        model.isTrackPlayable(track)
+    }
+
+    var isActive: Bool {
+        player.activeTrackId == track.id
+    }
+
+    var isPlaying: Bool {
+        isActive && player.isPlaying
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                // Track Number
+                Text("\(index + 1)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 20, alignment: .trailing)
+
+                // Play / Pause Button
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        model.playOrPause(track: track)
+                    }
+                } label: {
+                    Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                        .font(.system(size: 20))
+                        .foregroundStyle(isPlayable ? Color.white : Color.secondary.opacity(0.35))
+                }
+                .buttonStyle(.plain)
+                .disabled(!isPlayable)
+                .help(isPlayable ? (isPlaying ? "Pause track" : "Play track") : "Track not yet downloaded")
+
+                // Track Details
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(track.title)
+                        .font(.body.weight(.medium))
+                        .lineLimit(1)
+                    Text(track.artistName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                // Status Badge / Donut Progress
+                statusBadge(for: model.trackStatuses[track.id] ?? .queued)
+
+                // Re-search & re-download button (to the right of status badge)
+                if isPlayable || model.trackStatuses[track.id] != nil {
+                    Button {
+                        model.reDownloadTrack(track)
+                    } label: {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(4)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Re-search & re-download (if track was incorrect)")
+                }
+            }
+
+            // Collapsible Scrubber when Active Track is Playing
+            if isActive {
+                ScrubberView(player: player)
+                    .padding(.leading, 34)
+                    .padding(.top, 2)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private func statusBadge(for status: TrackDownloadStatus) -> some View {
+        switch status {
+        case .queued:
+            Text("Queued")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.secondary.opacity(0.15))
+                .clipShape(Capsule())
+        case .downloading(let progress):
+            HStack(spacing: 5) {
+                DonutProgressView(progress: progress)
+                Text("\(Int(progress * 100))%")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.blue)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color.blue.opacity(0.12))
+            .clipShape(Capsule())
+        case .completed:
+            HStack(spacing: 4) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.green)
+                    .transition(.scale.combined(with: .opacity))
+                Text("Done")
+                    .font(.caption2)
+                    .foregroundStyle(.green)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color.green.opacity(0.15))
+            .clipShape(Capsule())
+            .animation(.easeInOut(duration: 0.3), value: status)
+        case .skipped:
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.uturn.right.circle")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Text("Skipped")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color.secondary.opacity(0.15))
+            .clipShape(Capsule())
+        case .failed(let msg):
+            HStack(spacing: 4) {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                Text("Failed")
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+            }
+            .help(msg)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color.red.opacity(0.15))
+            .clipShape(Capsule())
+        }
+    }
+}
+
+// MARK: - Scrubber View
+
+struct ScrubberView: View {
+    @ObservedObject var player: AudioPlayerManager
+    @State private var isDragging: Bool = false
+    @State private var dragPosition: Double = 0.0
+
+    var currentProgress: Double {
+        if isDragging {
+            return dragPosition
+        }
+        guard player.duration > 0 else { return 0 }
+        return min(max(player.currentTime / player.duration, 0), 1)
+    }
+
+    var displayTime: Double {
+        if isDragging {
+            return dragPosition * player.duration
+        }
+        return player.currentTime
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            GeometryReader { geo in
+                let width = geo.size.width
+                ZStack(alignment: .leading) {
+                    // Background track
+                    Capsule()
+                        .fill(Color.secondary.opacity(0.2))
+                        .frame(height: 4)
+
+                    // Active progress fill
+                    Capsule()
+                        .fill(Color.blue)
+                        .frame(width: max(4, width * currentProgress), height: 4)
+
+                    // Thumb knob
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: isDragging ? 10 : 8, height: isDragging ? 10 : 8)
+                        .shadow(color: .black.opacity(0.35), radius: 1, x: 0, y: 1)
+                        .offset(x: min(max(0, width * currentProgress - (isDragging ? 5 : 4)), max(0, width - (isDragging ? 10 : 8))))
+                }
+                .frame(maxHeight: .infinity, alignment: .center)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            isDragging = true
+                            player.isScrubbing = true
+                            let progress = max(0, min(1, value.location.x / width))
+                            dragPosition = progress
+                        }
+                        .onEnded { value in
+                            let progress = max(0, min(1, value.location.x / width))
+                            let targetTime = progress * player.duration
+                            player.seek(to: targetTime)
+                            isDragging = false
+                            player.isScrubbing = false
+                        }
+                )
+            }
+            .frame(height: 14)
+
+            Text("\(formatTime(displayTime)) / \(formatTime(player.duration))")
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 70, alignment: .trailing)
+        }
+    }
+
+    private func formatTime(_ seconds: Double) -> String {
+        guard seconds.isFinite && seconds >= 0 else { return "0:00" }
+        let mins = Int(seconds) / 60
+        let secs = Int(seconds) % 60
+        return String(format: "%d:%02d", mins, secs)
+    }
+}
+
+// MARK: - Donut Progress View
+
+struct DonutProgressView: View {
+    let progress: Double
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(Color.blue.opacity(0.25), lineWidth: 2.5)
+
+            Circle()
+                .trim(from: 0, to: max(0.08, min(progress, 1.0)))
+                .stroke(
+                    Color.blue,
+                    style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+                .animation(.linear(duration: 0.15), value: progress)
+        }
+        .frame(width: 14, height: 14)
+    }
+}
+

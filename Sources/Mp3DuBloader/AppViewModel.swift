@@ -1,14 +1,22 @@
 import AppKit
+import Combine
 import Foundation
 import SwiftUI
 
 @MainActor
 final class AppViewModel: ObservableObject {
     @Published var source: PlaylistSource = .spotify
-    @Published var playlistURL: String = ""
+    @Published var playlistURL: String = "" {
+        didSet {
+            if playlistURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                clearTracks()
+            }
+        }
+    }
     @Published var format: AudioFormat = .best
     @Published var destinationPath: String = ""
     @Published var tracks: [Track] = []
+    @Published var trackStatuses: [String: TrackDownloadStatus] = [:]
     @Published var statusMessage: String = ""
     @Published var logText: String = ""
     @Published var isLoadingPlaylist = false
@@ -17,27 +25,156 @@ final class AppViewModel: ObservableObject {
     @Published var completedCount = 0
     @Published var totalCount = 0
 
+    @Published var configuredSources: [PlaylistSource] = []
+    @Published var showSettings = false
+    @Published var detectedRemovableDrive: RemovableDriveInfo?
+    @Published var pasteAlertMessage: String?
+
+    // Duplicate detection alert state
+    @Published var duplicateWarning: DuplicateWarningInfo?
+    @Published var showDuplicateAlert = false
+
+    // Audio Playback
+    @Published var audioPlayer = AudioPlayerManager()
+    @Published var trackFileURLs: [String: URL] = [:]
+
+    // Video ID tracking and blacklisting for re-search
+    @Published var blacklistedVideoIDs: [String: Set<String>] = [:]
+    @Published var downloadedVideoIDs: [String: String] = [:]
+
+    private var playerCancellable: AnyCancellable?
+
+    var destinationFolderDisplayName: String {
+        let trimmed = destinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return "No folder selected" }
+        let last = URL(fileURLWithPath: trimmed).lastPathComponent
+        return "/\(last)"
+    }
+
+    var linkValidationState: LinkValidationState {
+        let trimmed = playlistURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return .empty }
+        if (try? PlaylistURLParser.parseSpotify(trimmed)) != nil {
+            return .validSpotify
+        }
+        if (try? PlaylistURLParser.parseAppleMusic(trimmed)) != nil {
+            return .validAppleMusic
+        }
+        return .invalid
+    }
+
+    func clearTracks() {
+        tracks = []
+        trackStatuses = [:]
+        completedCount = 0
+        totalCount = 0
+        if audioPlayer.activeTrackId != nil {
+            audioPlayer.stop()
+        }
+        statusMessage = ""
+    }
+
     private let spotifyService = SpotifyPlaylistService()
     private let appleService = AppleMusicPlaylistService()
+    private let driveMonitor = RemovableDriveMonitor()
+    private var downloadTask: Task<Void, Never>?
 
     private static let destinationDefaultsKey = "destinationFolderPath"
 
     init() {
         destinationPath = UserDefaults.standard.string(forKey: Self.destinationDefaultsKey) ?? ""
+        refreshConfiguredSources()
+        setupDriveMonitor()
+
+        playerCancellable = audioPlayer.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
+    }
+
+    func refreshConfiguredSources() {
+        var sources: [PlaylistSource] = []
+        if AppSecretsLoader.isSpotifyConfigured() {
+            sources.append(.spotify)
+        }
+        if AppSecretsLoader.isAppleMusicConfigured() {
+            sources.append(.appleMusic)
+        }
+        self.configuredSources = sources
+        if !sources.isEmpty && !sources.contains(source) {
+            source = sources[0]
+        }
+    }
+
+    private func setupDriveMonitor() {
+        driveMonitor.onDriveMounted = { [weak self] drive in
+            self?.detectedRemovableDrive = drive
+        }
+        // If no destination is set yet and a removable drive is available, suggest it
+        if destinationPath.isEmpty, let first = driveMonitor.availableDrives.first {
+            detectedRemovableDrive = first
+        }
+    }
+
+    func acceptRemovableDrive(_ drive: RemovableDriveInfo) {
+        destinationPath = drive.url.path
+        UserDefaults.standard.set(drive.url.path, forKey: Self.destinationDefaultsKey)
+        detectedRemovableDrive = nil
+        appendLog("Selected removable drive as destination: \(drive.name)")
+    }
+
+    func dismissRemovableDrive() {
+        detectedRemovableDrive = nil
+    }
+
+    func pasteFromClipboard() {
+        pasteAlertMessage = nil
+        guard let raw = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            pasteAlertMessage = "Clipboard is empty. Copy a Spotify or Apple Music playlist link first."
+            return
+        }
+
+        // Try Spotify first
+        if (try? PlaylistURLParser.parseSpotify(raw)) != nil {
+            source = .spotify
+            playlistURL = raw
+            return
+        }
+
+        // Try Apple Music
+        if (try? PlaylistURLParser.parseAppleMusic(raw)) != nil {
+            source = .appleMusic
+            playlistURL = raw
+            return
+        }
+
+        pasteAlertMessage = "The clipboard content does not contain a supported Spotify or Apple Music playlist link."
     }
 
     func appendLog(_ line: String) {
-        logText += line + "\n"
+        if logText.isEmpty {
+            logText = line
+        } else {
+            logText += "\n" + line
+        }
+    }
+
+    func clearLog() {
+        logText = ""
+    }
+
+    func revealDestinationFolder() {
+        let dest = destinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !dest.isEmpty else { return }
+        let url = URL(fileURLWithPath: dest, isDirectory: true)
+        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: url.path)
     }
 
     func pickDestinationFolder() {
         let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
         panel.canChooseFiles = false
+        panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
-        panel.canCreateDirectories = true
-        panel.prompt = "Choose"
-        panel.title = "Download folder"
+        panel.prompt = "Select"
         if !destinationPath.isEmpty {
             panel.directoryURL = URL(fileURLWithPath: destinationPath, isDirectory: true)
         }
@@ -62,6 +199,7 @@ final class AppViewModel: ObservableObject {
         statusMessage = "Loading playlist…"
         logText = ""
         tracks = []
+        trackStatuses = [:]
 
         Task {
             do {
@@ -69,7 +207,7 @@ final class AppViewModel: ObservableObject {
                 switch source {
                 case .spotify:
                     let parsed = try PlaylistURLParser.parseSpotify(raw)
-                    let creds = try AppSecretsLoader.spotify()
+                    let creds = try? AppSecretsLoader.spotify()
                     loaded = try await spotifyService.fetchTracks(playlistId: parsed.playlistId, credentials: creds)
                 case .appleMusic:
                     let parsed = try PlaylistURLParser.parseAppleMusic(raw)
@@ -82,14 +220,205 @@ final class AppViewModel: ObservableObject {
                     )
                 }
                 tracks = loaded
-                totalCount = 0
+                trackStatuses = Dictionary(uniqueKeysWithValues: loaded.map { ($0.id, .queued) })
+                totalCount = loaded.count
                 completedCount = 0
                 statusMessage = "Loaded \(loaded.count) tracks."
+                updateTrackFileURLs()
             } catch {
                 statusMessage = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
                 appendLog(statusMessage)
             }
             isLoadingPlaylist = false
+        }
+    }
+
+    func updateTrackFileURLs() {
+        let dest = destinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !dest.isEmpty else { return }
+        let destURL = URL(fileURLWithPath: dest, isDirectory: true)
+
+        Task {
+            var map: [String: URL] = [:]
+            for track in tracks {
+                if let url = await DestinationTrackIndex.findFileURL(for: track, in: destURL) {
+                    map[track.id] = url
+                    if trackStatuses[track.id] == .queued || trackStatuses[track.id] == nil {
+                        trackStatuses[track.id] = .skipped
+                    }
+                }
+            }
+            self.trackFileURLs = map
+        }
+    }
+
+    func isTrackPlayable(_ track: Track) -> Bool {
+        if trackFileURLs[track.id] != nil { return true }
+        if let st = trackStatuses[track.id] {
+            return st == .completed || st == .skipped
+        }
+        return false
+    }
+
+    func playOrPause(track: Track) {
+        if audioPlayer.activeTrackId == track.id {
+            if audioPlayer.isPlaying {
+                audioPlayer.pause()
+            } else {
+                audioPlayer.resume()
+            }
+            return
+        }
+
+        let dest = destinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !dest.isEmpty else {
+            statusMessage = "Choose a destination folder."
+            return
+        }
+        let destURL = URL(fileURLWithPath: dest, isDirectory: true)
+
+        Task {
+            let foundURL: URL?
+            if let cached = trackFileURLs[track.id], FileManager.default.fileExists(atPath: cached.path) {
+                foundURL = cached
+            } else {
+                foundURL = await DestinationTrackIndex.findFileURL(for: track, in: destURL)
+                if let f = foundURL {
+                    self.trackFileURLs[track.id] = f
+                }
+            }
+
+            guard let targetURL = foundURL else {
+                self.appendLog("Audio file not found on disk for \(track.artistName) — \(track.title)")
+                self.statusMessage = "Audio file not found on disk."
+                return
+            }
+
+            self.appendLog("Playing: \(targetURL.lastPathComponent)")
+            self.audioPlayer.togglePlay(trackId: track.id, fileURL: targetURL)
+        }
+    }
+
+    func reDownloadTrack(_ track: Track) {
+        guard !isDownloading else { return }
+        let dest = destinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !dest.isEmpty else {
+            statusMessage = "Choose a destination folder."
+            return
+        }
+        let destURL = URL(fileURLWithPath: dest, isDirectory: true)
+
+        // Stop audio playback if this track is currently active
+        if audioPlayer.activeTrackId == track.id {
+            audioPlayer.stop()
+        }
+
+        trackStatuses[track.id] = .downloading(progress: 0.08)
+        let chosenFormat = self.format
+
+        Task {
+            do {
+                let downloader = try YtDlpDownloader()
+
+                // If we didn't have a recorded video ID, discover the top candidate to blacklist the incorrect track
+                if self.downloadedVideoIDs[track.id] == nil {
+                    let candidates = (try? await downloader.searchCandidateVideoIDs(query: track.searchQuery, maxCount: 5)) ?? []
+                    if let topCandidate = candidates.first {
+                        self.blacklistedVideoIDs[track.id, default: []].insert(topCandidate)
+                    }
+                } else if let prev = self.downloadedVideoIDs[track.id] {
+                    self.blacklistedVideoIDs[track.id, default: []].insert(prev)
+                }
+
+                let currentBlacklist = self.blacklistedVideoIDs[track.id] ?? []
+                self.appendLog("[User Report] Track flagged as incorrect: \(track.artistName) — \(track.title). Blacklisting \(currentBlacklist.count) rejected video ID(s) and searching for alternative…")
+
+                // Delete old audio files from disk
+                let deleted = await DestinationTrackIndex.deleteAudioFiles(for: track, in: destURL)
+                self.trackFileURLs.removeValue(forKey: track.id)
+                for d in deleted {
+                    self.appendLog("Removed previous file: \(d.lastPathComponent)")
+                }
+
+                let chosenId = try await downloader.download(
+                    track: track,
+                    format: chosenFormat,
+                    destinationDir: destURL,
+                    blacklistedVideoIDs: currentBlacklist,
+                    onProgress: { [weak self] p in
+                        Task { @MainActor in
+                            self?.trackStatuses[track.id] = .downloading(progress: p)
+                        }
+                    },
+                    onLogLine: { [weak self] line in
+                        Task { @MainActor in
+                            self?.appendLog(line)
+                        }
+                    }
+                )
+
+                if let id = chosenId {
+                    self.downloadedVideoIDs[track.id] = id
+                    self.blacklistedVideoIDs[track.id, default: []].insert(id)
+                }
+
+                self.trackStatuses[track.id] = .completed
+                if let newFile = await DestinationTrackIndex.findFileURL(for: track, in: destURL) {
+                    self.trackFileURLs[track.id] = newFile
+                    self.appendLog("Re-download complete with alternative match: \(newFile.lastPathComponent)")
+                } else {
+                    self.appendLog("Re-download complete for \(track.artistName) — \(track.title)")
+                }
+            } catch {
+                let msg = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+                self.trackStatuses[track.id] = .failed(msg)
+                self.appendLog("Re-download failed: \(msg)")
+            }
+        }
+    }
+
+    func cancelDownloads() {
+        guard isDownloading else { return }
+        downloadTask?.cancel()
+        downloadTask = nil
+        isDownloading = false
+        statusMessage = "Downloads stopped."
+        appendLog("Download stopped by user.")
+    }
+
+    func initiateDownloads() {
+        guard !isDownloading, !isLoadingPlaylist else { return }
+        guard !tracks.isEmpty else {
+            statusMessage = "Load a playlist first."
+            return
+        }
+        let dest = destinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !dest.isEmpty else {
+            statusMessage = "Choose a download folder."
+            return
+        }
+
+        let destURL = URL(fileURLWithPath: dest, isDirectory: true)
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: dest, isDirectory: &isDir), isDir.boolValue else {
+            statusMessage = "Download folder does not exist."
+            return
+        }
+
+        Task {
+            let index = (try? await DestinationTrackIndex.build(folder: destURL)) ?? DestinationTrackIndex()
+            let duplicates = tracks.filter { index.contains(track: $0) }
+
+            if !duplicates.isEmpty {
+                duplicateWarning = DuplicateWarningInfo(
+                    duplicateCount: duplicates.count,
+                    totalCount: tracks.count,
+                    sampleTitles: Array(duplicates.prefix(3).map { "\($0.artistName) — \($0.title)" })
+                )
+                showDuplicateAlert = true
+            } else {
+                startDownloads()
+            }
         }
     }
 
@@ -121,7 +450,7 @@ final class AppViewModel: ObservableObject {
         let chosenFormat = self.format
         let trackList = tracks
 
-        Task {
+        downloadTask = Task {
             do {
                 var index = try await DestinationTrackIndex.build(folder: destURL)
                 let downloader = try YtDlpDownloader()
@@ -129,31 +458,76 @@ final class AppViewModel: ObservableObject {
                     if Task.isCancelled { break }
                     if index.contains(track: track) {
                         appendLog("Skip (already in folder): \(track.artistName) — \(track.title)")
+                        trackStatuses[track.id] = .skipped
+                        if let file = await DestinationTrackIndex.findFileURL(for: track, in: destURL) {
+                            trackFileURLs[track.id] = file
+                        }
                         completedCount += 1
                         continue
                     }
 
+                    trackStatuses[track.id] = .downloading(progress: 0.08)
                     appendLog("Fetching: \(track.searchQuery)")
                     do {
-                        try await downloader.download(track: track, format: chosenFormat, destinationDir: destURL) { [weak self] line in
-                            Task { @MainActor in
-                                self?.appendLog(line)
+                        let chosenId = try await downloader.download(
+                            track: track,
+                            format: chosenFormat,
+                            destinationDir: destURL,
+                            blacklistedVideoIDs: self.blacklistedVideoIDs[track.id] ?? [],
+                            onProgress: { [weak self] p in
+                                Task { @MainActor in
+                                    self?.trackStatuses[track.id] = .downloading(progress: p)
+                                }
+                            },
+                            onLogLine: { [weak self] line in
+                                Task { @MainActor in
+                                    self?.appendLog(line)
+                                }
                             }
+                        )
+                        if let id = chosenId {
+                            self.downloadedVideoIDs[track.id] = id
                         }
                         index.insert(artist: track.artistName, title: track.title)
+                        trackStatuses[track.id] = .completed
+                        if let file = await DestinationTrackIndex.findFileURL(for: track, in: destURL) {
+                            trackFileURLs[track.id] = file
+                        }
                         appendLog("Done: \(track.artistName) — \(track.title)")
                     } catch {
+                        if Task.isCancelled { break }
                         let msg = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+                        trackStatuses[track.id] = .failed(msg)
                         appendLog("Error: \(msg)")
                     }
                     completedCount += 1
                 }
-                statusMessage = "Finished \(completedCount) / \(totalCount)."
+                if !Task.isCancelled {
+                    statusMessage = "Finished \(completedCount) / \(totalCount)."
+                }
             } catch {
-                statusMessage = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
-                appendLog(statusMessage)
+                if !Task.isCancelled {
+                    statusMessage = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+                    appendLog(statusMessage)
+                }
             }
             isDownloading = false
+            downloadTask = nil
         }
     }
+}
+
+// MARK: - Supporting Enums & Models
+
+enum LinkValidationState {
+    case empty
+    case validSpotify
+    case validAppleMusic
+    case invalid
+}
+
+struct DuplicateWarningInfo {
+    let duplicateCount: Int
+    let totalCount: Int
+    let sampleTitles: [String]
 }

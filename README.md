@@ -1,4 +1,4 @@
-# Mp3DuBloader
+# dubyu.rip
 
 Small **macOS** (Apple Silicon–friendly) SwiftUI app that:
 

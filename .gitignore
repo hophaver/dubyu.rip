@@ -6,7 +6,5 @@
 Secrets.xcconfig
 Secrets.plist
 Sources/Mp3DuBloader/Resources/Secrets.plist
-Resources/Binaries/yt-dlp
-Resources/Binaries/yt-dlp_macos
-Resources/Binaries/ffmpeg
-Resources/Binaries/ffprobe
+Sources/Mp3DuBloader/Resources/Binaries/*
+!Sources/Mp3DuBloader/Resources/Binaries/.gitkeep
