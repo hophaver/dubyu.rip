@@ -12,22 +12,23 @@ struct ContentView: View {
                 .ignoresSafeArea()
 
             VStack(alignment: .leading, spacing: 14) {
-                // Top Header: App Title with icon + clean settings gear at top right
+                // Top Header: App Title with icon + converter & settings buttons at top right
                 HStack(alignment: .center) {
-                    HStack(spacing: 9) {
+                    HStack(spacing: 11) {
                         if let iconURL = Bundle.module.url(forResource: "HeaderIcon", withExtension: "png") ?? Bundle.main.url(forResource: "HeaderIcon", withExtension: "png"),
                            let nsImg = NSImage(contentsOf: iconURL) {
                             Image(nsImage: nsImg)
                                 .resizable()
                                 .scaledToFit()
-                                .frame(width: 24, height: 24)
+                                .frame(width: 36, height: 36)
+                                .shadow(color: .black.opacity(0.18), radius: 3, x: 0, y: 1)
                         } else {
                             Image(systemName: "waveform.circle.fill")
-                                .font(.system(size: 22, weight: .semibold))
+                                .font(.system(size: 32, weight: .bold))
                                 .foregroundStyle(.tint)
                         }
                         Text("dubyu.rip")
-                            .font(.title3.weight(.bold))
+                            .font(.title2.weight(.heavy))
                     }
 
                     Spacer()
@@ -38,6 +39,20 @@ struct ContentView: View {
                             .padding(.trailing, 6)
                     }
 
+                    // Audio Converter Button
+                    Button {
+                        model.showAudioConverter = true
+                    } label: {
+                        Image(systemName: "arrow.triangle.2.circlepath.circle")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Audio Converter (Convert audio/video files)")
+
+                    // Settings Button
                     Button {
                         model.showSettings = true
                     } label: {
@@ -168,14 +183,13 @@ struct ContentView: View {
                             .disabled(model.isLoadingPlaylist || model.isDownloading)
 
                         if !model.playlistURL.isEmpty {
-                            Button {
+                            Button("Clear") {
                                 model.playlistURL = ""
                                 model.clearTracks()
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(.secondary)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .help("Clear URL and tracklist")
                         }
 
                         Button {
@@ -374,6 +388,14 @@ struct ContentView: View {
             SettingsView()
                 .environmentObject(model)
         }
+        .sheet(isPresented: $model.showAudioConverter) {
+            AudioConverterView()
+                .environmentObject(model)
+        }
+        .sheet(isPresented: $model.showOnboarding) {
+            OnboardingView()
+                .environmentObject(model)
+        }
     }
 
     // MARK: - Validation Indicators
@@ -384,18 +406,10 @@ struct ContentView: View {
         case .empty:
             Image(systemName: "link")
                 .foregroundStyle(.secondary)
-        case .validSpotify:
+        case .validSpotify, .validAppleMusic, .validSoundCloud:
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(.green)
-                .help("Valid Spotify Playlist Link")
-        case .validAppleMusic:
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.pink)
-                .help("Valid Apple Music Playlist Link")
-        case .validSoundCloud:
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.orange)
-                .help("Valid SoundCloud Playlist Link")
+                .help("Valid Playlist Link")
         case .invalid:
             Image(systemName: "exclamationmark.circle.fill")
                 .foregroundStyle(.orange)
@@ -407,12 +421,8 @@ struct ContentView: View {
         switch model.linkValidationState {
         case .empty:
             return Color(nsColor: .separatorColor)
-        case .validSpotify:
+        case .validSpotify, .validAppleMusic, .validSoundCloud:
             return Color.green.opacity(0.4)
-        case .validAppleMusic:
-            return Color.pink.opacity(0.4)
-        case .validSoundCloud:
-            return Color.orange.opacity(0.4)
         case .invalid:
             return Color.orange.opacity(0.5)
         }

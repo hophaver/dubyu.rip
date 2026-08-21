@@ -21,7 +21,7 @@ public struct GitHubRelease: Decodable, Equatable {
 
     struct Asset: Codable {
         let name: String
-        let url: String
+        let url: String?
         let browserDownloadUrl: String
 
         enum CodingKeys: String, CodingKey {
@@ -42,7 +42,7 @@ public struct GitHubRelease: Decodable, Equatable {
         if let assets = try container.decodeIfPresent([Asset].self, forKey: .assets),
            let zipAsset = assets.first(where: { $0.name.hasSuffix(".zip") }) ?? assets.first {
             self.zipDownloadURL = URL(string: zipAsset.browserDownloadUrl)
-            self.apiAssetURL = URL(string: zipAsset.url)
+            self.apiAssetURL = zipAsset.url.flatMap(URL.init(string:))
         } else {
             self.zipDownloadURL = nil
             self.apiAssetURL = nil
@@ -77,7 +77,7 @@ public final class AppUpdateManager: ObservableObject {
     public static let repoOwner = "hophaver"
     public static let repoName = "mp3dubloader"
 
-    @Published public var currentVersion: String = "1.1.0"
+    @Published public var currentVersion: String = "1.2.0"
     @Published public var status: UpdateStatus = .idle
     @Published public var latestRelease: GitHubRelease? = nil
     @Published public var lastCheckedDate: Date? = nil

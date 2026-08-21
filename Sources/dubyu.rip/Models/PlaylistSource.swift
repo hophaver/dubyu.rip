@@ -25,11 +25,7 @@ enum PlaylistSource: String, CaseIterable, Identifiable, Sendable {
     }
 
     var accentColor: Color {
-        switch self {
-        case .spotify: return Color.green
-        case .appleMusic: return Color.pink
-        case .soundCloud: return Color.orange
-        }
+        Color.green
     }
 }
 

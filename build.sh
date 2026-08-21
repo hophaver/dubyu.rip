@@ -25,10 +25,10 @@ mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 cp "${RELEASE_BIN}" "${MACOS_DIR}/${APP_NAME}"
 chmod +x "${MACOS_DIR}/${APP_NAME}"
 
-cp "${ROOT}/Sources/Mp3DuBloader/Info.plist" "${CONTENTS}/Info.plist"
+cp "${ROOT}/Sources/dubyu.rip/Info.plist" "${CONTENTS}/Info.plist"
 
-if [[ -d "${ROOT}/Sources/Mp3DuBloader/Resources" ]]; then
-    cp -R "${ROOT}/Sources/Mp3DuBloader/Resources/"* "${RESOURCES_DIR}/"
+if [[ -d "${ROOT}/Sources/dubyu.rip/Resources" ]]; then
+    cp -R "${ROOT}/Sources/dubyu.rip/Resources/"* "${RESOURCES_DIR}/"
 fi
 
 echo "==> Applying ad-hoc code signature..."

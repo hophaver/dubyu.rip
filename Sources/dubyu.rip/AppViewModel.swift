@@ -28,6 +28,8 @@ final class AppViewModel: ObservableObject {
 
     @Published var configuredSources: [PlaylistSource] = []
     @Published var showSettings = false
+    @Published var showAudioConverter = false
+    @Published var showOnboarding = false
     @Published var detectedRemovableDrive: RemovableDriveInfo?
     @Published var pasteAlertMessage: String?
 
@@ -104,9 +106,17 @@ final class AppViewModel: ObservableObject {
         refreshConfiguredSources()
         setupDriveMonitor()
 
+        if !UserDefaults.standard.bool(forKey: "hasCompletedOnboarding") {
+            showOnboarding = true
+        }
+
         playerCancellable = audioPlayer.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
+    }
+
+    func replayOnboarding() {
+        showOnboarding = true
     }
 
     func refreshConfiguredSources() {

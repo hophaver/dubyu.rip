@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Downloads arm64 yt-dlp and ffmpeg into Sources/Mp3DuBloader/Resources/Binaries/
+# Downloads arm64 yt-dlp and ffmpeg into Sources/dubyu.rip/Resources/Binaries/
 # Run from repo root. Requires curl and unzip/tar.
 
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BIN="${ROOT}/Sources/Mp3DuBloader/Resources/Binaries"
+BIN="${ROOT}/Sources/dubyu.rip/Resources/Binaries"
 mkdir -p "$BIN"
 
 echo "Fetching yt-dlp (macOS standalone)…"

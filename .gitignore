@@ -6,6 +6,6 @@ build/
 *.xcworkspace/xcuserdata/
 Secrets.xcconfig
 Secrets.plist
-Sources/Mp3DuBloader/Resources/Secrets.plist
-Sources/Mp3DuBloader/Resources/Binaries/*
-!Sources/Mp3DuBloader/Resources/Binaries/.gitkeep
+Sources/dubyu.rip/Resources/Secrets.plist
+Sources/dubyu.rip/Resources/Binaries/*
+!Sources/dubyu.rip/Resources/Binaries/.gitkeep

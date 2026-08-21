@@ -1,5 +1,5 @@
 import XCTest
-@testable import Mp3DuBloader
+@testable import dubyu_rip
 
 final class RemovableDriveMonitorTests: XCTestCase {
     @MainActor

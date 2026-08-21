@@ -610,6 +610,26 @@ struct SettingsView: View {
                 Link("Releases ↗", destination: URL(string: "https://github.com/\(AppUpdateManager.repoOwner)/\(AppUpdateManager.repoName)/releases")!)
                     .font(.caption)
             }
+
+            Divider()
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("First Launch Setup Tour")
+                        .font(.callout.weight(.medium))
+                    Text("Re-run the step-by-step configuration wizard.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Launch Tour…") {
+                    dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        model.replayOnboarding()
+                    }
+                }
+                .controlSize(.small)
+            }
         }
     }
 

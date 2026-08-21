@@ -2,19 +2,18 @@
 import PackageDescription
 
 /// Embed Info.plist so `Bundle.main.bundleIdentifier` is set (fixes Xcode “missing main bundle identifier” / window tabs).
-private let embeddedInfoPlistPath = "\(Context.packageDirectory)/Sources/Mp3DuBloader/Info.plist"
+private let embeddedInfoPlistPath = "\(Context.packageDirectory)/Sources/dubyu.rip/Info.plist"
 
 let package = Package(
     name: "dubyu.rip",
     platforms: [.macOS(.v14)],
     products: [
-        .executable(name: "dubyu.rip", targets: ["Mp3DuBloader"]),
-        .executable(name: "Mp3DuBloader", targets: ["Mp3DuBloader"])
+        .executable(name: "dubyu.rip", targets: ["dubyu.rip"])
     ],
     targets: [
         .executableTarget(
-            name: "Mp3DuBloader",
-            path: "Sources/Mp3DuBloader",
+            name: "dubyu.rip",
+            path: "Sources/dubyu.rip",
             exclude: ["Info.plist"],
             resources: [
                 .copy("Resources")
@@ -27,9 +26,10 @@ let package = Package(
             ]
         ),
         .testTarget(
-            name: "Mp3DuBloaderTests",
-            dependencies: ["Mp3DuBloader"],
-            path: "Tests/Mp3DuBloaderTests"
+            name: "dubyu.ripTests",
+            dependencies: ["dubyu.rip"],
+            path: "Tests/dubyu.ripTests"
         )
     ]
 )
+
