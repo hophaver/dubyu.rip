@@ -28,6 +28,7 @@ struct OnboardingView: View {
     @State private var spotifyClientSecret: String = ""
     @State private var showSpotifySecret = false
     @State private var spotifySaved = false
+    @State private var copiedRedirectURI = false
 
     // Apple Music Inputs
     @State private var appleTeamId: String = ""
@@ -231,19 +232,43 @@ struct OnboardingView: View {
                 }
             }
 
-            // Guide
-            VStack(alignment: .leading, spacing: 5) {
+            // Guide & Quick Action Buttons
+            VStack(alignment: .leading, spacing: 8) {
                 Text("Quick Setup Guide:")
                     .font(.caption.weight(.semibold))
-                Text("1. Visit developer.spotify.com/dashboard and log in.")
+                Text("1. Visit Spotify Developer Dashboard and log in.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text("2. Create an App (Web API, Redirect URI: http://127.0.0.1:8888/callback).")
+                Text("2. Create an App with Redirect URI: http://127.0.0.1:8888/callback")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text("3. Copy your Client ID & Secret here.")
+                Text("3. Copy your Client ID & Secret into the fields above.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+
+                HStack(spacing: 8) {
+                    Button {
+                        if let url = URL(string: "https://developer.spotify.com/dashboard") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    } label: {
+                        Label("Open Developer Dashboard ↗", systemImage: "arrow.up.right.square")
+                    }
+                    .controlSize(.small)
+
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString("http://127.0.0.1:8888/callback", forType: .string)
+                        copiedRedirectURI = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                            copiedRedirectURI = false
+                        }
+                    } label: {
+                        Label(copiedRedirectURI ? "URI Copied!" : "Copy Redirect URI", systemImage: copiedRedirectURI ? "checkmark" : "doc.on.doc")
+                    }
+                    .controlSize(.small)
+                }
+                .padding(.top, 2)
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)

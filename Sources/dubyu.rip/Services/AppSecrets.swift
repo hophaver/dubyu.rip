@@ -160,6 +160,13 @@ enum AppSecretsLoader {
         UserDefaults.standard.removeObject(forKey: Keys.appleMusicPrivateKeyPath)
     }
 
+    static func resetAllSecrets() {
+        clearSpotify()
+        clearAppleMusic()
+        UserDefaults.standard.removeObject(forKey: Keys.githubToken)
+        UserDefaults.standard.removeObject(forKey: Keys.enabledSources)
+    }
+
     static func spotify() throws -> SpotifyCredentials {
         let dict = plistDictionary()
         let id = merged(udKey: Keys.spotifyClientId, envKey: "SPOTIFY_CLIENT_ID", plistKey: "SPOTIFY_CLIENT_ID", dict: dict)

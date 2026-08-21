@@ -30,6 +30,7 @@ final class AppViewModel: ObservableObject {
     @Published var showSettings = false
     @Published var showAudioConverter = false
     @Published var showOnboarding = false
+    @Published var totalTracksDownloaded: Int = 0
     @Published var detectedRemovableDrive: RemovableDriveInfo?
     @Published var pasteAlertMessage: String?
 
@@ -46,6 +47,9 @@ final class AppViewModel: ObservableObject {
     @Published var downloadedVideoIDs: [String: String] = [:]
 
     private var playerCancellable: AnyCancellable?
+
+    public static let totalTracksDownloadedKey = "totalTracksDownloadedCount"
+    private static let destinationDefaultsKey = "destinationFolderPath"
 
     var sourceDisplayName: String {
         source?.title ?? "None"
@@ -99,24 +103,52 @@ final class AppViewModel: ObservableObject {
     private let driveMonitor = RemovableDriveMonitor()
     private var downloadTask: Task<Void, Never>?
 
-    private static let destinationDefaultsKey = "destinationFolderPath"
-
     init() {
         destinationPath = UserDefaults.standard.string(forKey: Self.destinationDefaultsKey) ?? ""
+        totalTracksDownloaded = UserDefaults.standard.integer(forKey: Self.totalTracksDownloadedKey)
         refreshConfiguredSources()
         setupDriveMonitor()
 
-        if !UserDefaults.standard.bool(forKey: "hasCompletedOnboarding") {
+        let hasCompleted = UserDefaults.standard.bool(forKey: "hasCompletedOnboarding")
+        let hasExistingConfig = AppSecretsLoader.isSpotifyConfigured() ||
+                                AppSecretsLoader.isAppleMusicConfigured() ||
+                                !destinationPath.isEmpty ||
+                                UserDefaults.standard.object(forKey: Self.totalTracksDownloadedKey) != nil ||
+                                UserDefaults.standard.object(forKey: "installedVersion") != nil
+
+        if !hasCompleted && !hasExistingConfig {
             showOnboarding = true
+        } else {
+            UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding")
         }
+        UserDefaults.standard.set("1.3.0", forKey: "installedVersion")
 
         playerCancellable = audioPlayer.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
     }
 
+    func incrementDownloadCount() {
+        totalTracksDownloaded += 1
+        UserDefaults.standard.set(totalTracksDownloaded, forKey: Self.totalTracksDownloadedKey)
+    }
+
     func replayOnboarding() {
         showOnboarding = true
+    }
+
+    func resetApplicationAndRelaunch() {
+        AppSecretsLoader.resetAllSecrets()
+        if let bundleID = Bundle.main.bundleIdentifier {
+            UserDefaults.standard.removePersistentDomain(forName: bundleID)
+        }
+        UserDefaults.standard.removeObject(forKey: "hasCompletedOnboarding")
+        UserDefaults.standard.removeObject(forKey: Self.destinationDefaultsKey)
+        UserDefaults.standard.removeObject(forKey: Self.totalTracksDownloadedKey)
+        UserDefaults.standard.removeObject(forKey: "installedVersion")
+        UserDefaults.standard.synchronize()
+
+        AppUpdateManager.shared.relaunch()
     }
 
     func refreshConfiguredSources() {
@@ -393,6 +425,7 @@ final class AppViewModel: ObservableObject {
                 }
 
                 self.trackStatuses[track.id] = .completed
+                self.incrementDownloadCount()
                 if let newFile = await DestinationTrackIndex.findFileURL(for: track, in: destURL) {
                     self.trackFileURLs[track.id] = newFile
                     self.appendLog("Re-download complete with alternative match: \(newFile.lastPathComponent)")
@@ -520,6 +553,7 @@ final class AppViewModel: ObservableObject {
                         }
                         index.insert(artist: track.artistName, title: track.title)
                         trackStatuses[track.id] = .completed
+                        incrementDownloadCount()
                         if let file = await DestinationTrackIndex.findFileURL(for: track, in: destURL) {
                             trackFileURLs[track.id] = file
                         }

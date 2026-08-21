@@ -43,11 +43,16 @@ struct ContentView: View {
                     Button {
                         model.showAudioConverter = true
                     } label: {
-                        Image(systemName: "arrow.triangle.2.circlepath.circle")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("Convert Files")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.secondary.opacity(0.12))
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
                     }
                     .buttonStyle(.plain)
                     .help("Audio Converter (Convert audio/video files)")
@@ -172,7 +177,8 @@ struct ContentView: View {
                 .animation(.easeInOut(duration: 0.2), value: model.source)
 
                 // Playlist URL Input Field with Validity Indicator
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
+                    // Link Text Field with Validity Icon
                     HStack(spacing: 8) {
                         validationIcon
                             .padding(.leading, 8)
@@ -181,7 +187,17 @@ struct ContentView: View {
                             .textFieldStyle(.plain)
                             .focused($isURLFocused)
                             .disabled(model.isLoadingPlaylist || model.isDownloading)
+                    }
+                    .padding(8)
+                    .background(Color(nsColor: .controlBackgroundColor))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(borderValidationColor, lineWidth: 1)
+                    )
 
+                    // Action buttons under link text box
+                    HStack(spacing: 8) {
                         if !model.playlistURL.isEmpty {
                             Button("Clear") {
                                 model.playlistURL = ""
@@ -191,6 +207,8 @@ struct ContentView: View {
                             .controlSize(.small)
                             .help("Clear URL and tracklist")
                         }
+
+                        Spacer()
 
                         Button {
                             model.pasteFromClipboard()
@@ -209,13 +227,6 @@ struct ContentView: View {
                         .keyboardShortcut(.defaultAction)
                         .disabled(model.isLoadingPlaylist || model.isDownloading || model.playlistURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                    .padding(6)
-                    .background(Color(nsColor: .controlBackgroundColor))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(borderValidationColor, lineWidth: 1)
-                    )
 
                     // Paste Alert Banner
                     if let alertMsg = model.pasteAlertMessage {

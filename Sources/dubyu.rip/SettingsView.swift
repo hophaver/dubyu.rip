@@ -7,16 +7,17 @@ struct SettingsView: View {
     @StateObject private var updater = AppUpdateManager.shared
 
     private enum SettingsTab: String, CaseIterable, Identifiable {
+        case general = "General"
         case spotify = "Spotify"
         case appleMusic = "Apple Music"
         case soundCloud = "SoundCloud"
-        case updates = "Updates"
         case activityLog = "Activity Log"
 
         var id: String { rawValue }
     }
 
-    @State private var selectedTab: SettingsTab = .spotify
+    @State private var selectedTab: SettingsTab = .general
+    @State private var showResetAlert = false
 
     // Spotify inputs
     @State private var spotifyClientId: String = ""
@@ -81,14 +82,14 @@ struct SettingsView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
                             switch selectedTab {
+                            case .general:
+                                generalSettingsSection
                             case .spotify:
                                 spotifySettingsSection
                             case .appleMusic:
                                 appleMusicSettingsSection
                             case .soundCloud:
                                 soundCloudSettingsSection
-                            case .updates:
-                                updatesSettingsSection
                             case .activityLog:
                                 activityLogSection
                             }
@@ -107,6 +108,14 @@ struct SettingsView: View {
             .padding(18)
         }
         .frame(width: 520, height: 580)
+        .alert("Reset Application & Settings?", isPresented: $showResetAlert) {
+            Button("Reset & Restart", role: .destructive) {
+                model.resetApplicationAndRelaunch()
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("This will delete all saved Spotify/Apple Music credentials, preferences, and download history, and restart dubyu.rip from scratch with the first-launch setup tour.")
+        }
         .onAppear {
             loadCurrentSecrets()
         }
@@ -408,9 +417,9 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Updates Section
+    // MARK: - General Section
 
-    private var updatesSettingsSection: some View {
+    private var generalSettingsSection: some View {
         VStack(alignment: .leading, spacing: 16) {
             // Header card with app info
             HStack(spacing: 12) {
@@ -444,6 +453,28 @@ struct SettingsView: View {
             .padding(12)
             .background(Color.secondary.opacity(0.06))
             .clipShape(RoundedRectangle(cornerRadius: 8))
+
+            // Fun Download Stats Counter
+            HStack(spacing: 12) {
+                Image(systemName: "flame.fill")
+                    .font(.title2)
+                    .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Total Tracks Downloaded")
+                        .font(.callout.weight(.semibold))
+                    Text("\(model.totalTracksDownloaded) track\(model.totalTracksDownloaded == 1 ? "" : "s") downloaded of all-time on this Mac 🎉")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(12)
+            .background(Color.orange.opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(Color.orange.opacity(0.25), lineWidth: 1)
+            )
 
             // Update status & actions
             VStack(alignment: .leading, spacing: 12) {
@@ -613,6 +644,7 @@ struct SettingsView: View {
 
             Divider()
 
+            // First Launch Setup Tour
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("First Launch Setup Tour")
@@ -630,6 +662,35 @@ struct SettingsView: View {
                 }
                 .controlSize(.small)
             }
+
+            Divider()
+
+            // Reset Application Data
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Reset Application Data")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.red)
+                        Text("Clears all configured credentials (Spotify & Apple Music), preferences, and history, and restarts the app with a fresh first-launch onboarding experience.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Reset & Relaunch…", role: .destructive) {
+                        showResetAlert = true
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+            .padding(10)
+            .background(Color.red.opacity(0.05))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(Color.red.opacity(0.2), lineWidth: 1)
+            )
         }
     }
 
