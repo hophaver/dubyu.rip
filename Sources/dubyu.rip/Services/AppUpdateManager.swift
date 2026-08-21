@@ -77,7 +77,7 @@ public final class AppUpdateManager: ObservableObject {
     public static let repoOwner = "hophaver"
     public static let repoName = "mp3dubloader"
 
-    @Published public var currentVersion: String = "1.2.0"
+    @Published public var currentVersion: String = "1.2.1"
     @Published public var status: UpdateStatus = .idle
     @Published public var latestRelease: GitHubRelease? = nil
     @Published public var lastCheckedDate: Date? = nil
@@ -218,21 +218,38 @@ public final class AppUpdateManager: ObservableObject {
                     return
                 }
 
-                // If running in /Applications or as an app bundle, prepare replacement
+                // Determine the correct writable installation destination
                 let currentAppURL = Bundle.main.bundleURL
+                let isTranslocated = currentAppURL.path.contains("/AppTranslocation/")
+                let parentDir = currentAppURL.deletingLastPathComponent().path
+                let isParentWritable = FileManager.default.isWritableFile(atPath: parentDir)
+
                 let destinationURL: URL
-                if currentAppURL.pathExtension == "app" {
+                if currentAppURL.pathExtension == "app" && !isTranslocated && isParentWritable {
                     destinationURL = currentAppURL
-                    let backupURL = tempDir.appendingPathComponent("old_app.bak")
-                    _ = try? FileManager.default.moveItem(at: destinationURL, to: backupURL)
-                    try FileManager.default.copyItem(at: appBundle, to: destinationURL)
+                } else if FileManager.default.isWritableFile(atPath: "/Applications") {
+                    destinationURL = URL(fileURLWithPath: "/Applications/dubyu.rip.app")
                 } else {
                     let userApps = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")
-                    _ = try? FileManager.default.createDirectory(at: userApps, withIntermediateDirectories: true)
+                    try? FileManager.default.createDirectory(at: userApps, withIntermediateDirectories: true)
                     destinationURL = userApps.appendingPathComponent("dubyu.rip.app")
-                    _ = try? FileManager.default.removeItem(at: destinationURL)
-                    try FileManager.default.copyItem(at: appBundle, to: destinationURL)
                 }
+
+                // Safely replace existing destination bundle
+                if FileManager.default.fileExists(atPath: destinationURL.path) {
+                    let backupURL = tempDir.appendingPathComponent("old_app_\(UUID().uuidString).app")
+                    _ = try? FileManager.default.moveItem(at: destinationURL, to: backupURL)
+                    _ = try? FileManager.default.removeItem(at: destinationURL)
+                }
+
+                try FileManager.default.copyItem(at: appBundle, to: destinationURL)
+
+                // Remove quarantine attribute so Gatekeeper runs the app directly without AppTranslocation
+                let xattrProc = Process()
+                xattrProc.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+                xattrProc.arguments = ["-d", "-r", "com.apple.quarantine", destinationURL.path]
+                try? xattrProc.run()
+                xattrProc.waitUntilExit()
 
                 await MainActor.run {
                     self.status = .readyToRestart(appPath: destinationURL)
@@ -247,12 +264,18 @@ public final class AppUpdateManager: ObservableObject {
 
     public func relaunch(appPath: URL? = nil) {
         let targetURL = appPath ?? Bundle.main.bundleURL
-        let config = NSWorkspace.OpenConfiguration()
-        config.createsNewApplicationInstance = true
-        NSWorkspace.shared.openApplication(at: targetURL, configuration: config) { _, _ in
-            DispatchQueue.main.async {
-                NSApp.terminate(nil)
-            }
+        let openProc = Process()
+        openProc.executableURL = URL(fileURLWithPath: "/bin/sh")
+        openProc.arguments = [
+            "-c",
+            "sleep 0.5; /usr/bin/open \"$1\"",
+            "sh",
+            targetURL.path
+        ]
+        try? openProc.run()
+
+        DispatchQueue.main.async {
+            NSApp.terminate(nil)
         }
     }
 }
