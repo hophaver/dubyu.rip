@@ -103,6 +103,10 @@ enum AppSecretsLoader {
         (try? appleMusic()) != nil
     }
 
+    static func isSoundCloudConfigured() -> Bool {
+        true
+    }
+
     static func saveSpotify(clientId: String, clientSecret: String) {
         UserDefaults.standard.set(clientId.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Keys.spotifyClientId)
         UserDefaults.standard.set(clientSecret.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Keys.spotifyClientSecret)

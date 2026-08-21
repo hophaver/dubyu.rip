@@ -5,9 +5,10 @@ import SwiftUI
 
 @MainActor
 final class AppViewModel: ObservableObject {
-    @Published var source: PlaylistSource = .spotify
+    @Published var source: PlaylistSource? = nil
     @Published var playlistURL: String = "" {
         didSet {
+            updateSourceFromURL()
             if playlistURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 clearTracks()
             }
@@ -44,6 +45,10 @@ final class AppViewModel: ObservableObject {
 
     private var playerCancellable: AnyCancellable?
 
+    var sourceDisplayName: String {
+        source?.title ?? "None"
+    }
+
     var destinationFolderDisplayName: String {
         let trimmed = destinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return "No folder selected" }
@@ -60,7 +65,19 @@ final class AppViewModel: ObservableObject {
         if (try? PlaylistURLParser.parseAppleMusic(trimmed)) != nil {
             return .validAppleMusic
         }
+        if (try? PlaylistURLParser.parseSoundCloud(trimmed)) != nil {
+            return .validSoundCloud
+        }
         return .invalid
+    }
+
+    func updateSourceFromURL() {
+        let trimmed = playlistURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            source = nil
+            return
+        }
+        source = PlaylistURLParser.detectSource(trimmed)
     }
 
     func clearTracks() {
@@ -76,6 +93,7 @@ final class AppViewModel: ObservableObject {
 
     private let spotifyService = SpotifyPlaylistService()
     private let appleService = AppleMusicPlaylistService()
+    private let soundCloudService = SoundCloudPlaylistService()
     private let driveMonitor = RemovableDriveMonitor()
     private var downloadTask: Task<Void, Never>?
 
@@ -99,10 +117,10 @@ final class AppViewModel: ObservableObject {
         if AppSecretsLoader.isAppleMusicConfigured() {
             sources.append(.appleMusic)
         }
-        self.configuredSources = sources
-        if !sources.isEmpty && !sources.contains(source) {
-            source = sources[0]
+        if AppSecretsLoader.isSoundCloudConfigured() {
+            sources.append(.soundCloud)
         }
+        self.configuredSources = sources
     }
 
     private func setupDriveMonitor() {
@@ -129,25 +147,17 @@ final class AppViewModel: ObservableObject {
     func pasteFromClipboard() {
         pasteAlertMessage = nil
         guard let raw = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
-            pasteAlertMessage = "Clipboard is empty. Copy a Spotify or Apple Music playlist link first."
+            pasteAlertMessage = "Clipboard is empty. Copy a Spotify, Apple Music, or SoundCloud playlist link first."
             return
         }
 
-        // Try Spotify first
-        if (try? PlaylistURLParser.parseSpotify(raw)) != nil {
-            source = .spotify
+        if let detected = PlaylistURLParser.detectSource(raw) {
+            source = detected
             playlistURL = raw
             return
         }
 
-        // Try Apple Music
-        if (try? PlaylistURLParser.parseAppleMusic(raw)) != nil {
-            source = .appleMusic
-            playlistURL = raw
-            return
-        }
-
-        pasteAlertMessage = "The clipboard content does not contain a supported Spotify or Apple Music playlist link."
+        pasteAlertMessage = "The clipboard content does not contain a supported Spotify, Apple Music, or SoundCloud playlist link."
     }
 
     func appendLog(_ line: String) {
@@ -195,6 +205,13 @@ final class AppViewModel: ObservableObject {
             return
         }
 
+        let effectiveSource = source ?? PlaylistURLParser.detectSource(raw)
+        guard let currentSource = effectiveSource else {
+            statusMessage = "Unsupported playlist link. Please enter a Spotify, Apple Music, or SoundCloud URL."
+            return
+        }
+        self.source = currentSource
+
         isLoadingPlaylist = true
         statusMessage = "Loading playlist…"
         logText = ""
@@ -204,7 +221,7 @@ final class AppViewModel: ObservableObject {
         Task {
             do {
                 let loaded: [Track]
-                switch source {
+                switch currentSource {
                 case .spotify:
                     let parsed = try PlaylistURLParser.parseSpotify(raw)
                     let creds = try? AppSecretsLoader.spotify()
@@ -218,6 +235,9 @@ final class AppViewModel: ObservableObject {
                         playlistId: parsed.playlistId,
                         developerToken: token
                     )
+                case .soundCloud:
+                    let parsed = try PlaylistURLParser.parseSoundCloud(raw)
+                    loaded = try await soundCloudService.fetchTracks(url: parsed.url)
                 }
                 tracks = loaded
                 trackStatuses = Dictionary(uniqueKeysWithValues: loaded.map { ($0.id, .queued) })
@@ -523,6 +543,7 @@ enum LinkValidationState {
     case empty
     case validSpotify
     case validAppleMusic
+    case validSoundCloud
     case invalid
 }
 

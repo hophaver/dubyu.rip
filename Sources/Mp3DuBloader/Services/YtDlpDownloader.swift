@@ -79,11 +79,13 @@ struct YtDlpDownloader: Sendable {
         let filtered = candidates.filter { !blacklistedVideoIDs.contains($0) }
 
         let urlArg: String
-        if let nextBest = filtered.first {
+        if let directURL = track.sourceURL, blacklistedVideoIDs.isEmpty, !directURL.isEmpty {
+            urlArg = directURL
+        } else if let nextBest = filtered.first {
             chosenVideoId = nextBest
             urlArg = "https://www.youtube.com/watch?v=\(nextBest)"
             if !blacklistedVideoIDs.isEmpty {
-                onLogLine("Selected alternative YouTube match (ID: \(nextBest)), excluding \(blacklistedVideoIDs.count) rejected candidate(s).")
+                onLogLine("Selected alternative match (ID: \(nextBest)), excluding \(blacklistedVideoIDs.count) rejected candidate(s).")
             }
         } else if !blacklistedVideoIDs.isEmpty {
             // Fallback alternative query
@@ -93,7 +95,7 @@ struct YtDlpDownloader: Sendable {
             if let altId = altFiltered.first {
                 chosenVideoId = altId
                 urlArg = "https://www.youtube.com/watch?v=\(altId)"
-                onLogLine("Found alternative YouTube match via audio search (ID: \(altId)).")
+                onLogLine("Found alternative match via audio search (ID: \(altId)).")
             } else {
                 urlArg = "ytsearch1:\(altQuery)"
             }

@@ -9,6 +9,7 @@ struct SettingsView: View {
     private enum SettingsTab: String, CaseIterable, Identifiable {
         case spotify = "Spotify"
         case appleMusic = "Apple Music"
+        case soundCloud = "SoundCloud"
         case updates = "Updates"
         case activityLog = "Activity Log"
 
@@ -84,6 +85,8 @@ struct SettingsView: View {
                                 spotifySettingsSection
                             case .appleMusic:
                                 appleMusicSettingsSection
+                            case .soundCloud:
+                                soundCloudSettingsSection
                             case .updates:
                                 updatesSettingsSection
                             case .activityLog:
@@ -338,6 +341,66 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                 Link("Apple Developer MusicKit documentation ↗", destination: URL(string: "https://developer.apple.com/documentation/musickit")!)
                     .font(.caption)
+            }
+            .padding(12)
+            .background(Color.secondary.opacity(0.06))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    // MARK: - SoundCloud Form
+
+    private var soundCloudSettingsSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("SoundCloud Integration")
+                        .font(.headline)
+                    Text("Ready to use out-of-the-box with zero configuration required.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                statusBadge(isConfigured: true)
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.title2)
+                        .foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("SoundCloud is active and fully supported")
+                            .font(.callout.weight(.medium))
+                        Text("No API keys, developer accounts, or secret tokens are needed.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(Color.orange.opacity(0.25), lineWidth: 1)
+                )
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Supported link types:")
+                    .font(.caption.weight(.semibold))
+                Text("• Playlist / Sets: https://soundcloud.com/artist/sets/playlist-name")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                Text("• Single Tracks: https://soundcloud.com/artist/track-name")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                Text("• Mobile Share Links: https://on.soundcloud.com/...")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
             }
             .padding(12)
             .background(Color.secondary.opacity(0.06))

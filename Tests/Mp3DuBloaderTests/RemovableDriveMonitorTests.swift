@@ -65,6 +65,42 @@ final class RemovableDriveMonitorTests: XCTestCase {
     }
 
     @MainActor
+    func testPasteFromClipboardValidSoundCloudLink() {
+        let model = AppViewModel()
+        NSPasteboard.general.clearContents()
+        let scLink = "https://soundcloud.com/marshmellomusic/sets/joytime-iii"
+        NSPasteboard.general.setString(scLink, forType: .string)
+
+        model.pasteFromClipboard()
+        XCTAssertEqual(model.source, .soundCloud)
+        XCTAssertEqual(model.playlistURL, scLink)
+        XCTAssertNil(model.pasteAlertMessage)
+    }
+
+    @MainActor
+    func testInitialSourceIsNoneAndAutoDetectsFromURL() {
+        let model = AppViewModel()
+        XCTAssertNil(model.source)
+        XCTAssertEqual(model.sourceDisplayName, "None")
+
+        model.playlistURL = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
+        XCTAssertEqual(model.source, .spotify)
+        XCTAssertEqual(model.sourceDisplayName, "Spotify")
+
+        model.playlistURL = "https://soundcloud.com/marshmellomusic/sets/joytime-iii"
+        XCTAssertEqual(model.source, .soundCloud)
+        XCTAssertEqual(model.sourceDisplayName, "SoundCloud")
+
+        model.playlistURL = "https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb"
+        XCTAssertEqual(model.source, .appleMusic)
+        XCTAssertEqual(model.sourceDisplayName, "Apple Music")
+
+        model.playlistURL = ""
+        XCTAssertNil(model.source)
+        XCTAssertEqual(model.sourceDisplayName, "None")
+    }
+
+    @MainActor
     func testClearPlaylistURLClearsTracklist() {
         let model = AppViewModel()
         let track = Track(id: "1", title: "Song", artistName: "Artist")
@@ -88,6 +124,9 @@ final class RemovableDriveMonitorTests: XCTestCase {
 
         model.playlistURL = "https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb"
         XCTAssertEqual(model.linkValidationState, .validAppleMusic)
+
+        model.playlistURL = "https://soundcloud.com/marshmellomusic/sets/joytime-iii"
+        XCTAssertEqual(model.linkValidationState, .validSoundCloud)
 
         model.playlistURL = "https://randomsite.com/notaplaylist"
         XCTAssertEqual(model.linkValidationState, .invalid)

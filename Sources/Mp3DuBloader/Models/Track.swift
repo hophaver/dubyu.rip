@@ -13,6 +13,7 @@ struct Track: Identifiable, Hashable, Sendable {
     let title: String
     let artistName: String
     var albumName: String?
+    var sourceURL: String? = nil
 
     var searchQuery: String {
         let a = artistName.trimmingCharacters(in: .whitespacesAndNewlines)

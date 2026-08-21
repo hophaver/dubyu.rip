@@ -9,24 +9,48 @@ struct ParsedAppleMusicPlaylist: Sendable {
     let playlistId: String
 }
 
+struct ParsedSoundCloudPlaylist: Sendable {
+    let url: String
+    let user: String?
+    let setSlug: String?
+}
+
 enum PlaylistURLParserError: LocalizedError {
     case unsupportedURL
     case couldNotFindSpotifyPlaylistId
     case couldNotFindAppleMusicIds
+    case couldNotFindSoundCloudId
 
     var errorDescription: String? {
         switch self {
         case .unsupportedURL:
-            return "Unsupported URL. Paste an open.spotify.com or music.apple.com playlist link."
+            return "Unsupported URL. Paste an open.spotify.com, music.apple.com, or soundcloud.com link."
         case .couldNotFindSpotifyPlaylistId:
             return "Could not find a Spotify playlist id in the URL."
         case .couldNotFindAppleMusicIds:
             return "Could not find Apple Music storefront or playlist id in the URL."
+        case .couldNotFindSoundCloudId:
+            return "Could not find a valid SoundCloud playlist or track in the URL."
         }
     }
 }
 
 enum PlaylistURLParser {
+    static func detectSource(_ raw: String) -> PlaylistSource? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if (try? parseSpotify(trimmed)) != nil {
+            return .spotify
+        }
+        if (try? parseAppleMusic(trimmed)) != nil {
+            return .appleMusic
+        }
+        if (try? parseSoundCloud(trimmed)) != nil {
+            return .soundCloud
+        }
+        return nil
+    }
+
     static func parseSpotify(_ raw: String) throws -> ParsedSpotifyPlaylist {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("spotify:") {
@@ -85,4 +109,40 @@ enum PlaylistURLParser {
         if id.isEmpty || storefront.isEmpty { throw PlaylistURLParserError.couldNotFindAppleMusicIds }
         return ParsedAppleMusicPlaylist(storefront: storefront.lowercased(), playlistId: id)
     }
+
+    static func parseSoundCloud(_ raw: String) throws -> ParsedSoundCloudPlaylist {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.contains("://") && (trimmed.hasPrefix("soundcloud.com") || trimmed.hasPrefix("m.soundcloud.com") || trimmed.hasPrefix("on.soundcloud.com")) {
+            trimmed = "https://" + trimmed
+        }
+        guard let url = URL(string: trimmed), let host = url.host?.lowercased() else {
+            throw PlaylistURLParserError.unsupportedURL
+        }
+        guard host == "soundcloud.com" || host == "m.soundcloud.com" || host == "on.soundcloud.com" || host == "soundcloud.app.goo.gl" || host.hasSuffix(".soundcloud.com") else {
+            throw PlaylistURLParserError.unsupportedURL
+        }
+
+        let parts = url.pathComponents.filter { $0 != "/" && !$0.isEmpty }
+        if parts.isEmpty && host != "on.soundcloud.com" && host != "soundcloud.app.goo.gl" {
+            throw PlaylistURLParserError.couldNotFindSoundCloudId
+        }
+
+        var user: String? = nil
+        var setSlug: String? = nil
+
+        if let setIdx = parts.firstIndex(of: "sets"), setIdx + 1 < parts.count {
+            if setIdx > 0 {
+                user = parts[setIdx - 1]
+            }
+            setSlug = parts[setIdx + 1].split(separator: "?").first.map(String.init)
+        } else if parts.count >= 2 {
+            user = parts[0]
+            setSlug = parts[1].split(separator: "?").first.map(String.init)
+        } else if parts.count == 1 {
+            user = parts[0]
+        }
+
+        return ParsedSoundCloudPlaylist(url: trimmed, user: user, setSlug: setSlug)
+    }
 }
+

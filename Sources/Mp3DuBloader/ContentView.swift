@@ -86,50 +86,75 @@ struct ContentView: View {
                     )
                 }
 
-                // Configured Sources Selector
-                if model.configuredSources.count > 1 {
-                    Picker("Source", selection: $model.source) {
-                        ForEach(model.configuredSources) { s in
-                            Text(s.title).tag(s)
+                // Configured Sources & Dynamic Link Detection Element
+                HStack(alignment: .center, spacing: 8) {
+                    Text("Source:")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(.secondary)
+
+                    if let source = model.source {
+                        HStack(spacing: 6) {
+                            Image(systemName: source.systemImage)
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(source.accentColor)
+                            Text(source.title)
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(.primary)
                         }
-                    }
-                    .pickerStyle(.segmented)
-                    .disabled(model.isLoadingPlaylist || model.isDownloading)
-                } else if let onlySource = model.configuredSources.first {
-                    HStack(spacing: 6) {
-                        Text("Source:")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                        Text(onlySource.title)
-                            .font(.callout.weight(.semibold))
-                        Spacer()
-                    }
-                } else {
-                    HStack(spacing: 10) {
-                        Image(systemName: "key.fill")
-                            .foregroundStyle(.orange)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("No music sources configured yet.")
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(source.accentColor.opacity(0.12))
+                        .clipShape(Capsule())
+                        .overlay(
+                            Capsule()
+                                .stroke(source.accentColor.opacity(0.35), lineWidth: 1)
+                        )
+                        .transition(.opacity.combined(with: .scale(scale: 0.95)))
+                    } else {
+                        HStack(spacing: 5) {
+                            Text("None")
                                 .font(.callout.weight(.medium))
-                            Text("Set up Spotify or Apple Music in Settings to load playlists.")
-                                .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
-                        Spacer()
-                        Button("Open Settings") {
-                            model.showSettings = true
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Color.secondary.opacity(0.12))
+                        .clipShape(Capsule())
+                        .overlay(
+                            Capsule()
+                                .stroke(Color.secondary.opacity(0.2), lineWidth: 1)
+                        )
+                        .transition(.opacity.combined(with: .scale(scale: 0.95)))
                     }
-                    .padding(10)
-                    .background(Color.orange.opacity(0.1))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(Color.orange.opacity(0.3), lineWidth: 1)
-                    )
+
+                    Spacer()
+
+                    // Configured sources indicator badges
+                    if !model.configuredSources.isEmpty {
+                        HStack(spacing: 6) {
+                            Text("Configured:")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+
+                            ForEach(model.configuredSources) { s in
+                                HStack(spacing: 3) {
+                                    Circle()
+                                        .fill(s.accentColor)
+                                        .frame(width: 6, height: 6)
+                                    Text(s.title)
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.secondary.opacity(0.08))
+                                .clipShape(Capsule())
+                                .help("\(s.title) is configured and ready")
+                            }
+                        }
+                    }
                 }
+                .animation(.easeInOut(duration: 0.2), value: model.source)
 
                 // Playlist URL Input Field with Validity Indicator
                 VStack(alignment: .leading, spacing: 6) {
@@ -365,8 +390,12 @@ struct ContentView: View {
                 .help("Valid Spotify Playlist Link")
         case .validAppleMusic:
             Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+                .foregroundStyle(.pink)
                 .help("Valid Apple Music Playlist Link")
+        case .validSoundCloud:
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(.orange)
+                .help("Valid SoundCloud Playlist Link")
         case .invalid:
             Image(systemName: "exclamationmark.circle.fill")
                 .foregroundStyle(.orange)
@@ -378,8 +407,12 @@ struct ContentView: View {
         switch model.linkValidationState {
         case .empty:
             return Color(nsColor: .separatorColor)
-        case .validSpotify, .validAppleMusic:
+        case .validSpotify:
             return Color.green.opacity(0.4)
+        case .validAppleMusic:
+            return Color.pink.opacity(0.4)
+        case .validSoundCloud:
+            return Color.orange.opacity(0.4)
         case .invalid:
             return Color.orange.opacity(0.5)
         }
