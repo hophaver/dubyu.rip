@@ -41,6 +41,36 @@ enum AppSecretsLoader {
         if let u = userDefaultsStr(Keys.githubToken) { return u }
         if let e = envStr("GH_TOKEN") ?? envStr("GITHUB_TOKEN") { return e }
         if let d = plistDictionary(), let p = plistStr(d, "GITHUB_TOKEN") as String?, !p.isEmpty { return p }
+        if let k = keychainGitToken(), !k.isEmpty { return k }
+        return nil
+    }
+
+    private static func keychainGitToken() -> String? {
+        let process = Process()
+        let inPipe = Pipe()
+        let outPipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = ["credential", "fill"]
+        process.standardInput = inPipe
+        process.standardOutput = outPipe
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            let input = "protocol=https\nhost=github.com\n\n"
+            inPipe.fileHandleForWriting.write(Data(input.utf8))
+            inPipe.fileHandleForWriting.closeFile()
+            process.waitUntilExit()
+            let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+            let text = String(decoding: data, as: UTF8.self)
+            for line in text.components(separatedBy: .newlines) {
+                if line.hasPrefix("password=") {
+                    let pwd = String(line.dropFirst("password=".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !pwd.isEmpty { return pwd }
+                }
+            }
+        } catch {
+            return nil
+        }
         return nil
     }
 

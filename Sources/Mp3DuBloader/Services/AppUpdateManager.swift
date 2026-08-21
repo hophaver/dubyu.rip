@@ -8,6 +8,7 @@ public struct GitHubRelease: Decodable, Equatable {
     public let htmlUrl: String
     public let publishedAt: String?
     public let zipDownloadURL: URL?
+    public let apiAssetURL: URL?
 
     enum CodingKeys: String, CodingKey {
         case tagName = "tag_name"
@@ -20,10 +21,12 @@ public struct GitHubRelease: Decodable, Equatable {
 
     struct Asset: Codable {
         let name: String
+        let url: String
         let browserDownloadUrl: String
 
         enum CodingKeys: String, CodingKey {
             case name
+            case url
             case browserDownloadUrl = "browser_download_url"
         }
     }
@@ -39,18 +42,21 @@ public struct GitHubRelease: Decodable, Equatable {
         if let assets = try container.decodeIfPresent([Asset].self, forKey: .assets),
            let zipAsset = assets.first(where: { $0.name.hasSuffix(".zip") }) ?? assets.first {
             self.zipDownloadURL = URL(string: zipAsset.browserDownloadUrl)
+            self.apiAssetURL = URL(string: zipAsset.url)
         } else {
             self.zipDownloadURL = nil
+            self.apiAssetURL = nil
         }
     }
 
-    public init(tagName: String, name: String?, body: String?, htmlUrl: String, publishedAt: String?, zipDownloadURL: URL?) {
+    public init(tagName: String, name: String?, body: String?, htmlUrl: String, publishedAt: String?, zipDownloadURL: URL?, apiAssetURL: URL? = nil) {
         self.tagName = tagName
         self.name = name
         self.body = body
         self.htmlUrl = htmlUrl
         self.publishedAt = publishedAt
         self.zipDownloadURL = zipDownloadURL
+        self.apiAssetURL = apiAssetURL
     }
 }
 
@@ -71,7 +77,7 @@ public final class AppUpdateManager: ObservableObject {
     public static let repoOwner = "hophaver"
     public static let repoName = "mp3dubloader"
 
-    @Published public var currentVersion: String = "1.0.0"
+    @Published public var currentVersion: String = "1.1.0"
     @Published public var status: UpdateStatus = .idle
     @Published public var latestRelease: GitHubRelease? = nil
     @Published public var lastCheckedDate: Date? = nil
@@ -159,7 +165,7 @@ public final class AppUpdateManager: ObservableObject {
     }
 
     public func downloadAndInstallUpdate(release: GitHubRelease) {
-        guard let downloadURL = release.zipDownloadURL else {
+        guard release.zipDownloadURL != nil || release.apiAssetURL != nil else {
             if let webURL = URL(string: release.htmlUrl) {
                 NSWorkspace.shared.open(webURL)
             }
@@ -175,7 +181,22 @@ public final class AppUpdateManager: ObservableObject {
                 try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
                 let zipDest = tempDir.appendingPathComponent("update.zip")
 
-                let (tempLocalURL, _) = try await URLSession.shared.download(from: downloadURL)
+                let token = AppSecretsLoader.githubToken()
+                let tempLocalURL: URL
+                if let apiURL = release.apiAssetURL, let t = token, !t.isEmpty {
+                    var req = URLRequest(url: apiURL)
+                    req.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
+                    req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization")
+                    req.setValue("dubyu.rip-updater", forHTTPHeaderField: "User-Agent")
+                    let (downloadedURL, _) = try await URLSession.shared.download(for: req)
+                    tempLocalURL = downloadedURL
+                } else if let downloadURL = release.zipDownloadURL {
+                    let (downloadedURL, _) = try await URLSession.shared.download(from: downloadURL)
+                    tempLocalURL = downloadedURL
+                } else {
+                    throw NSError(domain: "AppUpdateManager", code: 404, userInfo: [NSLocalizedDescriptionKey: "No download URL available."])
+                }
+
                 try FileManager.default.moveItem(at: tempLocalURL, to: zipDest)
 
                 // Unzip
