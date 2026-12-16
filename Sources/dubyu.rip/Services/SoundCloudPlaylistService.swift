@@ -39,27 +39,15 @@ actor SoundCloudPlaylistService {
             throw SoundCloudPlaylistError.processError("yt-dlp binary not found.")
         }
 
-        let process = Process()
-        let pipe = Pipe()
-        let errPipe = Pipe()
-        process.executableURL = ytDlp
-        process.arguments = [
-            "--dump-single-json",
-            "--no-warnings",
-            url
-        ]
-        process.standardOutput = pipe
-        process.standardError = errPipe
-        process.standardInput = FileHandle.nullDevice
-
-        try process.run()
-        process.waitUntilExit()
-
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        let result = try await ProcessRunner.run(
+            ytDlp,
+            ["--dump-single-json", "--no-warnings", url],
+            timeout: 180
+        )
+        let data = result.stdout
         guard !data.isEmpty,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-            let errMsg = String(decoding: errData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            let errMsg = result.stderrString.trimmingCharacters(in: .whitespacesAndNewlines)
             if !errMsg.isEmpty {
                 throw SoundCloudPlaylistError.processError(errMsg)
             }

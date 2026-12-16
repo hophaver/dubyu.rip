@@ -1,78 +1,40 @@
 # dubyu.rip
 
-Small **macOS** (Apple Silicon–friendly) SwiftUI app that:
+macOS SwiftUI app: paste a **playlist**, a **DJ set / mix link** or a **tracklist**, get the tracks as audio files with **key and BPM** for every track.
 
-1. Loads a **public** **Spotify** or **Apple Music** playlist from a **share URL** (no user login in the app).
-2. Lets you pick **output folder** and **audio format**.
-3. Resolves each track to a best-effort web match and downloads audio with **yt-dlp** + **ffmpeg** (not from Spotify/Apple directly).
-4. **Skips** tracks that already exist in the folder, matching **artist + title** case-insensitively (tags first, then `Artist - Title.ext` filenames).
+## What it does
 
-**V1 limits:** private playlists, in-app API key UI, and App Store distribution are out of scope. Spotify and Apple only expose **metadata** via their APIs; audio comes from yt-dlp’s sources.
+- **One input, auto-detected**
+  - Spotify / Apple Music / SoundCloud playlists (public share links).
+  - DJ sets and mixes: any link yt-dlp supports (YouTube, SoundCloud uploads, Mixcloud, …). Short single uploads load as one track; YouTube/other playlists load their entries.
+  - Pasted tracklist text: one track per line, `0:00 Artist - Title` or just `Artist - Title`.
+- **DJ set → tracklist**, in this order:
+  1. video chapters,
+  2. timestamped lines in the description (`00:00 Artist - Title`, `1:02:03 …`, `[12:34] …`, trailing timestamps; numbering, `w/`, `[Label]`, `[FREE DL]` and emoji are cleaned),
+  3. otherwise a plain-text editor prefilled with the description so you can fix it.
+  Edit any tracklist with the pencil button. Tracks download into a subfolder named after the set. **Full set** saves the whole mix as one file.
+- **Downloads**: each track is resolved with a yt-dlp search (cached), downloaded with yt-dlp + ffmpeg, 3 at a time. Per-track cancel / retry / “wrong match, find another”. Files already in the folder (tags or `Artist - Title.ext`) are skipped.
+- **Key + BPM** for every file on disk, computed offline: bundled ffmpeg decodes 150 s to mono 22.05 kHz PCM, then Swift (Accelerate) estimates
+  - BPM from a spectral-flux onset envelope → autocorrelation → comb-scored tempo candidates in 70–180 BPM,
+  - key from STFT chroma correlated with Krumhansl–Schmuckler profiles, shown as `Am` plus Camelot (`8A`).
+  Results are cached in `~/Library/Application Support/dubyu.rip/analysis-cache.json` (keyed by path + mtime + size).
+- **cobalt** (optional): fallback when yt-dlp fails, and for links yt-dlp can’t read. Settings → Cobalt: instance URL and optional `Api-Key` / `Bearer` token. The hosted `api.cobalt.tools` requires a browser Turnstile session (`error.api.auth.jwt.missing`), so point it at your own instance ([run an instance](https://github.com/imputnet/cobalt/blob/main/docs/run-an-instance.md)).
+- Audio converter, removable-drive detection, onboarding tour, GitHub updater.
 
 ## Requirements
 
-- macOS **14** or newer (SwiftPM target).
-- **Xcode 15+** or Swift toolchain with SwiftUI.
-- [Spotify Developer](https://developer.spotify.com/dashboard) **Client ID** and **Client Secret** (Client Credentials — for **public** playlists only).
-- [Apple MusicKit key](https://developer.apple.com/documentation/musickit) (`.p8`), **Key ID**, and **Team ID** for catalog API access.
-- **yt-dlp** and **ffmpeg** on `PATH` **or** copied into `Sources/Mp3DuBloader/Resources/Binaries/` (see below).
+- macOS 14+, Swift 5.9+ / Xcode 15+.
+- `yt-dlp` and `ffmpeg` in `Sources/dubyu.rip/Resources/Binaries/` (`./scripts/fetch-binaries.sh`) or on `PATH` (`brew install yt-dlp ffmpeg`).
+- Spotify: Client ID + Secret (Client Credentials, public playlists). Apple Music: MusicKit key (`.p8`), Key ID, Team ID. Enter them in Settings → Sources, or via env vars `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `APPLE_MUSIC_TEAM_ID`, `APPLE_MUSIC_KEY_ID`, `APPLE_MUSIC_PRIVATE_KEY_PEM` / `APPLE_MUSIC_PRIVATE_KEY_PATH`. Never commit them.
 
-## Secrets (local only, not committed)
-
-Do **not** commit real credentials. Choose one:
-
-### Environment variables
-
-- `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`
-- `APPLE_MUSIC_TEAM_ID`, `APPLE_MUSIC_KEY_ID`
-- `APPLE_MUSIC_PRIVATE_KEY_PEM` **or** `APPLE_MUSIC_PRIVATE_KEY_PATH` (path to `.p8` file)
-
-### `Secrets.plist` in the app bundle
-
-1. Copy `Secrets.example.plist` to `Sources/Mp3DuBloader/Resources/Secrets.plist`.
-2. Fill in values. `Secrets.plist` is gitignored when placed at repo root **or** under `Sources/.../Resources/` — add an ignore rule if you put it under Resources:
+## Build
 
 ```bash
-cp Secrets.example.plist Sources/Mp3DuBloader/Resources/Secrets.plist
-# edit Secrets.plist, then build (SwiftPM copies Resources)
+swift test          # unit tests (parsing, analysis, cobalt client, …)
+./build.sh          # build/dubyu.rip.app + build/dubyu.rip.zip
+swift run dubyu.rip # run from source
 ```
-
-Alternatively keep `Secrets.plist` only in your **DerivedData** build folder by copying after build; the app also checks `Bundle.main` when run from Xcode.
-
-## Bundled yt-dlp and ffmpeg
-
-Either install via Homebrew (`brew install yt-dlp ffmpeg`) or run:
-
-```bash
-chmod +x scripts/fetch-binaries.sh
-./scripts/fetch-binaries.sh
-```
-
-The app looks for `yt-dlp_macos` or `yt-dlp`, then `ffmpeg`, inside `Resources/Binaries/`, then `/opt/homebrew/bin` and `/usr/local/bin`.
-
-**Note:** Third-party download URLs in `scripts/fetch-binaries.sh` can change; verify links if the script fails.
-
-## Build and run
-
-```bash
-swift build
-swift run Mp3DuBloader
-```
-
-Or open `Package.swift` in Xcode, select the **Mp3DuBloader** scheme, and run.
-
-## Usage
-
-1. Pick **Spotify** or **Apple Music**.
-2. Paste a **public** playlist URL (full `open.spotify.com/.../playlist/...` or `music.apple.com/.../playlist/.../pl....`).
-3. **Load playlist**.
-4. Choose **format** and **folder**.
-5. **Download**. Progress shows **`completed / total`** (each track counted once: skipped, downloaded, or failed).
-
-## Signing and notarization
-
-This is a **developer tool** using subprocesses; it is **not** aimed at the Mac App Store. For distribution outside your machine, use your **Developer ID** to sign the built binary or wrap it in an `.app`, then **notarize** according to Apple’s current documentation. Hardened Runtime may require extra entitlements for unsigned helper binaries; prefer signed ffmpeg/yt-dlp builds when possible.
 
 ## Legal
 
-You are responsible for complying with Spotify, Apple, YouTube, and other platforms’ terms and with copyright law. This app is a thin UI over public playlist metadata and yt-dlp.
+You are responsible for complying with the terms of the services you download from and with copyright law.

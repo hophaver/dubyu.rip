@@ -1,5 +1,4 @@
 import Foundation
-import SwiftUI
 
 enum PlaylistSource: String, CaseIterable, Identifiable, Sendable {
     case spotify
@@ -23,9 +22,4 @@ enum PlaylistSource: String, CaseIterable, Identifiable, Sendable {
         case .soundCloud: return "waveform"
         }
     }
-
-    var accentColor: Color {
-        Color.green
-    }
 }
-

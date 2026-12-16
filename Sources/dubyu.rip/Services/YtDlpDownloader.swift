@@ -4,22 +4,28 @@ enum YtDlpError: LocalizedError {
     case ytDlpNotFound
     case ffmpegNotFound
     case exited(Int32, String)
+    case noMatch(String)
+    case metadata(String)
 
     var errorDescription: String? {
         switch self {
         case .ytDlpNotFound:
-            return "yt-dlp not found. Place it in Resources/Binaries or install via Homebrew (see README)."
+            return "yt-dlp not found. Place it in Resources/Binaries or install via Homebrew."
         case .ffmpegNotFound:
-            return "ffmpeg not found. Place it in Resources/Binaries or install via Homebrew (see README)."
+            return "ffmpeg not found. Place it in Resources/Binaries or install via Homebrew."
         case .exited(let code, let log):
-            return "yt-dlp exited with code \(code): \(log)"
+            return YtDlpDownloader.conciseError(from: log) ?? "yt-dlp exited with code \(code)"
+        case .noMatch(let query):
+            return "No match found for “\(query)”."
+        case .metadata(let msg):
+            return msg
         }
     }
 }
 
 struct YtDlpDownloader: Sendable {
-    private let ytDlp: URL
-    private let ffmpeg: URL
+    let ytDlp: URL
+    let ffmpeg: URL
 
     init() throws {
         guard let y = ToolLocator.ytDlpExecutableURL() else { throw YtDlpError.ytDlpNotFound }
@@ -28,226 +34,157 @@ struct YtDlpDownloader: Sendable {
         ffmpeg = f
     }
 
-    private func sanitizeForFilename(_ string: String) -> String {
+    // MARK: - Naming
+
+    static func sanitizeForFilename(_ string: String) -> String {
         let invalidCharacters = CharacterSet(charactersIn: "/:\\?*\"<>|")
         let cleaned = string.components(separatedBy: invalidCharacters).joined(separator: "_")
         let trimmed = cleaned.trimmingCharacters(in: .whitespacesAndNewlines.union(.init(charactersIn: ".")))
-        return trimmed.isEmpty ? "Unknown" : trimmed
+        return trimmed.isEmpty ? "Unknown" : String(trimmed.prefix(180))
     }
 
-    /// Finds candidate video IDs for a track search query (up to maxCount results)
-    func searchCandidateVideoIDs(query: String, maxCount: Int = 10) async throws -> [String] {
-        let args = [
-            "--no-playlist",
-            "--no-warnings",
-            "--print", "%(id)s",
-            "ytsearch\(maxCount):\(query)"
-        ]
+    /// `Artist - Title`, or just `Title` when there is no artist.
+    static func baseFileName(artist: String, title: String) -> String {
+        let a = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = sanitizeForFilename(title)
+        return a.isEmpty ? t : "\(sanitizeForFilename(a)) - \(t)"
+    }
 
-        let process = Process()
-        let pipe = Pipe()
-        process.executableURL = ytDlp
-        process.arguments = args
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
+    /// Pulls the last `ERROR:` line out of yt-dlp output.
+    static func conciseError(from log: String) -> String? {
+        let lines = log.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+        if let err = lines.last(where: { $0.hasPrefix("ERROR:") }) {
+            var msg = String(err.dropFirst("ERROR:".count)).trimmingCharacters(in: .whitespaces)
+            if let r = msg.range(of: #"^\[[^\]]+\] [^:]+: "#, options: .regularExpression) {
+                msg.removeSubrange(r)
+            }
+            return String(msg.prefix(200))
+        }
+        return lines.last(where: { !$0.isEmpty }).map { String($0.prefix(200)) }
+    }
 
-        try process.run()
-        process.waitUntilExit()
+    // MARK: - Search / metadata
 
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        let output = String(decoding: data, as: UTF8.self)
-        let ids = output.components(separatedBy: .newlines)
+    /// Candidate YouTube video IDs for a query (flat search: fast, no per-result extraction).
+    func searchCandidateVideoIDs(query: String, maxCount: Int = 5) async throws -> [String] {
+        let result = try await ProcessRunner.run(
+            ytDlp,
+            ["--flat-playlist", "--no-warnings", "--print", "%(id)s", "ytsearch\(maxCount):\(query)"],
+            timeout: 60
+        )
+        return result.stdoutString.components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty && !$0.contains(" ") && $0.count >= 5 && $0.count <= 20 }
-        return ids
+            .filter { !$0.isEmpty && !$0.contains(" ") && (5...20).contains($0.count) }
     }
 
-    @discardableResult
-    func download(
-        track: Track,
+    /// `yt-dlp -J` for a single URL. Returns the decoded JSON object.
+    func fetchMetadata(url: String) async throws -> [String: Any] {
+        let result = try await ProcessRunner.run(
+            ytDlp,
+            ["-J", "--no-playlist", "--flat-playlist", "--no-warnings", url],
+            timeout: 120
+        )
+        guard result.status == 0,
+              let json = try? JSONSerialization.jsonObject(with: result.stdout) as? [String: Any] else {
+            throw YtDlpError.metadata(Self.conciseError(from: result.stderrString) ?? "Could not read metadata for this link.")
+        }
+        return json
+    }
+
+    // MARK: - Download
+
+    /// Downloads `url` as audio to `destinationDir/<baseName>.<ext>` and returns the final file.
+    func downloadAudio(
+        url: String,
+        baseName: String,
         format: AudioFormat,
         destinationDir: URL,
-        blacklistedVideoIDs: Set<String> = [],
         onProgress: (@Sendable (Double) -> Void)? = nil,
-        onLogLine: @escaping @Sendable (String) -> Void
-    ) async throws -> String? {
-        var chosenVideoId: String? = nil
-
-        // Find non-blacklisted candidates
-        let candidates = (try? await searchCandidateVideoIDs(query: track.searchQuery, maxCount: 10)) ?? []
-        let filtered = candidates.filter { !blacklistedVideoIDs.contains($0) }
-
-        let urlArg: String
-        if let directURL = track.sourceURL, blacklistedVideoIDs.isEmpty, !directURL.isEmpty {
-            urlArg = directURL
-        } else if let nextBest = filtered.first {
-            chosenVideoId = nextBest
-            urlArg = "https://www.youtube.com/watch?v=\(nextBest)"
-            if !blacklistedVideoIDs.isEmpty {
-                onLogLine("Selected alternative match (ID: \(nextBest)), excluding \(blacklistedVideoIDs.count) rejected candidate(s).")
-            }
-        } else if !blacklistedVideoIDs.isEmpty {
-            // Fallback alternative query
-            let altQuery = "\(track.artistName) \(track.title) official audio"
-            let altCandidates = (try? await searchCandidateVideoIDs(query: altQuery, maxCount: 10)) ?? []
-            let altFiltered = altCandidates.filter { !blacklistedVideoIDs.contains($0) }
-            if let altId = altFiltered.first {
-                chosenVideoId = altId
-                urlArg = "https://www.youtube.com/watch?v=\(altId)"
-                onLogLine("Found alternative match via audio search (ID: \(altId)).")
-            } else {
-                urlArg = "ytsearch1:\(altQuery)"
-            }
-        } else {
-            urlArg = "ytsearch1:\(track.searchQuery)"
-        }
-
-        let artist = sanitizeForFilename(track.artistName)
-        let title = sanitizeForFilename(track.title)
-        let escapedArtist = artist.replacingOccurrences(of: "%", with: "%%")
-        let escapedTitle = title.replacingOccurrences(of: "%", with: "%%")
-        let outputTemplate = "\(escapedArtist) - \(escapedTitle).%(ext)s"
+        onLogLine: (@Sendable (String) -> Void)? = nil
+    ) async throws -> URL {
+        try FileManager.default.createDirectory(at: destinationDir, withIntermediateDirectories: true)
+        let template = baseName.replacingOccurrences(of: "%", with: "%%") + ".%(ext)s"
 
         var args: [String] = [
             "--no-playlist",
             "--no-warnings",
             "--newline",
+            "--progress",
             "--embed-metadata",
             "--force-overwrites",
             "--ffmpeg-location", ffmpeg.path,
-            "-o", outputTemplate
+            "--print", "after_move:filepath",
+            "-o", template,
+            "-f", "bestaudio/best",
+            "-x",
         ]
-
         switch format {
-        case .best:
-            args += ["-f", "bestaudio/best", "-x", "--audio-format", "best", "--audio-quality", "0"]
-        case .mp3:
-            args += ["-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", "0"]
-        case .m4a:
-            args += ["-f", "bestaudio/best", "-x", "--audio-format", "m4a", "--audio-quality", "0"]
-        case .opus:
-            args += ["-f", "bestaudio/best", "-x", "--audio-format", "opus", "--audio-quality", "0"]
-        case .flac:
-            args += ["-f", "bestaudio/best", "-x", "--audio-format", "flac"]
+        case .best: args += ["--audio-format", "best", "--audio-quality", "0"]
+        case .mp3: args += ["--audio-format", "mp3", "--audio-quality", "0"]
+        case .m4a: args += ["--audio-format", "m4a", "--audio-quality", "0"]
+        case .opus: args += ["--audio-format", "opus", "--audio-quality", "0"]
+        case .flac: args += ["--audio-format", "flac"]
+        }
+        args.append(url)
+
+        let progress = ProgressThrottle(onProgress)
+        let handle: @Sendable (String) -> Void = { line in
+            if line.hasPrefix("[download]") {
+                if let r = line.range(of: #"([0-9]+(?:\.[0-9]+)?)%"#, options: .regularExpression),
+                   let v = Double(line[r].dropLast()) {
+                    progress.report(min(max(v / 100 * 0.9, 0.03), 0.9))
+                }
+                return
+            }
+            if line.contains("[ExtractAudio]") || line.contains("[Metadata]") {
+                progress.report(0.95)
+            }
+            onLogLine?(line)
         }
 
-        args.append(urlArg)
-
-        let log = try await runProcess(
-            executable: ytDlp,
-            arguments: args,
+        let result = try await ProcessRunner.run(
+            ytDlp, args,
             workingDirectory: destinationDir,
-            onProgress: onProgress,
-            onLogLine: onLogLine
+            onStdoutLine: handle,
+            onStderrLine: handle
         )
-        if log.exitCode != 0 {
-            throw YtDlpError.exited(log.exitCode, log.output)
+        try Task.checkCancellation()
+        guard result.status == 0 else {
+            throw YtDlpError.exited(result.status, result.stderrString + "\n" + result.stdoutString)
         }
 
-        return chosenVideoId
+        let printed = result.stdoutString.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .last(where: { $0.hasPrefix("/") && FileManager.default.fileExists(atPath: $0) })
+        if let printed { return URL(fileURLWithPath: printed) }
+        if let found = Self.existingFile(baseName: baseName, in: destinationDir) { return found }
+        throw YtDlpError.exited(result.status, "Download finished but the file was not found.")
     }
 
-    private struct ProcessLog: Sendable {
-        let exitCode: Int32
-        let output: String
+    /// Finds `<baseName>.<audio ext>` in a folder.
+    static func existingFile(baseName: String, in dir: URL) -> URL? {
+        let exts = ["mp3", "m4a", "opus", "flac", "ogg", "webm", "wav", "aac"]
+        for ext in exts {
+            let u = dir.appendingPathComponent("\(baseName).\(ext)")
+            if FileManager.default.fileExists(atPath: u.path) { return u }
+        }
+        return nil
     }
+}
 
-    private final class LogBuffer: @unchecked Sendable {
-        private let lock = NSLock()
-        private var data = Data()
+/// Drops progress callbacks that change by less than 1% to keep UI updates cheap.
+final class ProgressThrottle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last: Double = -1
+    private let sink: (@Sendable (Double) -> Void)?
 
-        func append(_ chunk: Data) {
-            lock.lock()
-            defer { lock.unlock() }
-            data.append(chunk)
-        }
+    init(_ sink: (@Sendable (Double) -> Void)?) { self.sink = sink }
 
-        var string: String {
-            lock.lock()
-            defer { lock.unlock() }
-            return String(data: data, encoding: .utf8) ?? ""
-        }
-    }
-
-    private func runProcess(
-        executable: URL,
-        arguments: [String],
-        workingDirectory: URL,
-        onProgress: (@Sendable (Double) -> Void)?,
-        onLogLine: @escaping @Sendable (String) -> Void
-    ) async throws -> ProcessLog {
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = arguments
-        process.currentDirectoryURL = workingDirectory
-
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        process.standardInput = FileHandle.nullDevice
-
-        let buffer = LogBuffer()
-
-        let handleLine: @Sendable (String) -> Void = { s in
-            if s.isEmpty { return }
-            onLogLine(s)
-
-            if s.contains("[download]") {
-                if let match = s.range(of: #"\b([0-9]+(?:\.[0-9]+)?)%"#, options: .regularExpression) {
-                    let rawPercent = String(s[match].dropLast())
-                    if let val = Double(rawPercent) {
-                        let frac = min(max(val / 100.0, 0.05), 1.0)
-                        onProgress?(frac)
-                    }
-                }
-            } else if s.contains("[ExtractAudio]") || s.contains("[Merger]") {
-                onProgress?(0.95)
-            }
-        }
-
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                pipe.fileHandleForReading.readabilityHandler = { handle in
-                    let data = handle.availableData
-                    if data.isEmpty { return }
-                    buffer.append(data)
-                    if let chunk = String(data: data, encoding: .utf8) {
-                        for line in chunk.split(whereSeparator: \.isNewline) {
-                            let s = String(line).trimmingCharacters(in: .whitespacesAndNewlines)
-                            handleLine(s)
-                        }
-                    }
-                }
-
-                do {
-                    try process.run()
-                } catch {
-                    pipe.fileHandleForReading.readabilityHandler = nil
-                    continuation.resume(throwing: error)
-                    return
-                }
-
-                DispatchQueue.global(qos: .userInitiated).async {
-                    process.waitUntilExit()
-                    pipe.fileHandleForReading.readabilityHandler = nil
-                    let rest = pipe.fileHandleForReading.readDataToEndOfFile()
-                    if !rest.isEmpty {
-                        buffer.append(rest)
-                        if let chunk = String(data: rest, encoding: .utf8) {
-                            for line in chunk.split(whereSeparator: \.isNewline) {
-                                let s = String(line).trimmingCharacters(in: .whitespacesAndNewlines)
-                                handleLine(s)
-                            }
-                        }
-                    }
-                    continuation.resume(returning: ProcessLog(exitCode: process.terminationStatus, output: buffer.string))
-                }
-            }
-        } onCancel: {
-            if process.isRunning {
-                process.terminate()
-            }
-        }
+    func report(_ value: Double) {
+        lock.lock()
+        let send = abs(value - last) >= 0.01
+        if send { last = value }
+        lock.unlock()
+        if send { sink?(value) }
     }
 }

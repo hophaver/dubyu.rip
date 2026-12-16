@@ -31,11 +31,11 @@ final class RemovableDriveMonitorTests: XCTestCase {
     func testPasteFromClipboardInvalidText() {
         let model = AppViewModel()
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString("https://google.com", forType: .string)
+        NSPasteboard.general.setString("just some words", forType: .string)
 
         model.pasteFromClipboard()
         XCTAssertNotNil(model.pasteAlertMessage)
-        XCTAssertTrue(model.pasteAlertMessage!.contains("not contain a supported"))
+        XCTAssertTrue(model.pasteAlertMessage!.contains("does not contain a supported"))
     }
 
     @MainActor
@@ -103,32 +103,37 @@ final class RemovableDriveMonitorTests: XCTestCase {
     @MainActor
     func testClearPlaylistURLClearsTracklist() {
         let model = AppViewModel()
-        let track = Track(id: "1", title: "Song", artistName: "Artist")
-        model.tracks = [track]
-        model.trackStatuses = ["1": .completed]
-        model.playlistURL = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
+        model.applyTracklist("Artist - Song\nOther - Tune")
+        XCTAssertEqual(model.tracks.count, 2)
+        XCTAssertEqual(model.mode, .tracklist)
 
         model.clearTracks()
         XCTAssertTrue(model.tracks.isEmpty)
-        XCTAssertTrue(model.trackStatuses.isEmpty)
+        XCTAssertEqual(model.mode, .none)
     }
 
     @MainActor
-    func testLinkValidationState() {
+    func testInputKindDetection() {
         let model = AppViewModel()
-        model.playlistURL = ""
-        XCTAssertEqual(model.linkValidationState, .empty)
+        model.input = ""
+        XCTAssertEqual(model.inputKind, .empty)
 
-        model.playlistURL = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
-        XCTAssertEqual(model.linkValidationState, .validSpotify)
+        model.input = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
+        XCTAssertEqual(model.inputKind, .playlist(.spotify))
 
-        model.playlistURL = "https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb"
-        XCTAssertEqual(model.linkValidationState, .validAppleMusic)
+        model.input = "https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb"
+        XCTAssertEqual(model.inputKind, .playlist(.appleMusic))
 
-        model.playlistURL = "https://soundcloud.com/marshmellomusic/sets/joytime-iii"
-        XCTAssertEqual(model.linkValidationState, .validSoundCloud)
+        model.input = "https://soundcloud.com/marshmellomusic/sets/joytime-iii"
+        XCTAssertEqual(model.inputKind, .playlist(.soundCloud))
 
-        model.playlistURL = "https://randomsite.com/notaplaylist"
-        XCTAssertEqual(model.linkValidationState, .invalid)
+        model.input = "https://www.youtube.com/watch?v=abcdefghijk"
+        XCTAssertEqual(model.inputKind, .link("https://www.youtube.com/watch?v=abcdefghijk"))
+
+        model.input = "00:00 A - B\n03:00 C - D"
+        XCTAssertEqual(model.inputKind, .tracklist)
+
+        model.input = "not a link"
+        XCTAssertEqual(model.inputKind, .invalid)
     }
 }

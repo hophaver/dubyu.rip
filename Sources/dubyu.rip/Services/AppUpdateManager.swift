@@ -77,7 +77,7 @@ public final class AppUpdateManager: ObservableObject {
     public static let repoOwner = "hophaver"
     public static let repoName = "mp3dubloader"
 
-    @Published public var currentVersion: String = "1.3.0"
+    @Published public var currentVersion: String = "1.4.0"
     @Published public var status: UpdateStatus = .idle
     @Published public var latestRelease: GitHubRelease? = nil
     @Published public var lastCheckedDate: Date? = nil

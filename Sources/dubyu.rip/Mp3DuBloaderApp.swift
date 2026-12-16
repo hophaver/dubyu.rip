@@ -22,11 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 window.titleVisibility = .hidden
                 window.titlebarAppearsTransparent = true
                 window.styleMask.insert(.fullSizeContentView)
-                window.styleMask.remove(.resizable)
-                window.minSize = NSSize(width: 540, height: 640)
-                window.maxSize = NSSize(width: 540, height: 640)
-                window.isOpaque = false
-                window.backgroundColor = NSColor.windowBackgroundColor
+                window.minSize = NSSize(width: 680, height: 560)
             }
         }
     }
@@ -59,8 +55,8 @@ struct Mp3DuBloaderApp: App {
                 .environmentObject(model)
         }
         .windowStyle(.hiddenTitleBar)
-        .windowResizability(.contentSize)
-        .defaultSize(width: 540, height: 640)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 760, height: 720)
         .commands {
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") {

@@ -8,17 +8,37 @@ enum DestinationTrackIndexError: Error {
 /// Scans an output folder and builds canonical artist|title keys from tags or filenames.
 struct DestinationTrackIndex: Sendable {
     private(set) var keys: Set<String>
+    /// canonical key → file on disk
+    private(set) var files: [String: URL] = [:]
+    /// normalized base filename → file (for the substring fallback)
+    private(set) var names: [(norm: String, url: URL)] = []
 
     init(keys: Set<String> = []) {
         self.keys = keys
     }
 
-    mutating func insert(artist: String, title: String) {
-        keys.insert(TrackKey.canonicalKey(artist: artist, title: title))
+    mutating func insert(artist: String, title: String, file: URL? = nil) {
+        let key = TrackKey.canonicalKey(artist: artist, title: title)
+        keys.insert(key)
+        if let file {
+            if files[key] == nil { files[key] = file }
+            names.append((TrackKey.normalize(file.deletingPathExtension().lastPathComponent), file))
+        }
     }
 
     func contains(track: Track) -> Bool {
         keys.contains(TrackKey.canonicalKey(artist: track.artistName, title: track.title))
+    }
+
+    /// O(1) exact match, then a normalized filename substring match. No disk access.
+    func fileURL(for track: Track) -> URL? {
+        if let f = files[TrackKey.canonicalKey(artist: track.artistName, title: track.title)] { return f }
+        let a = TrackKey.normalize(track.artistName)
+        let t = TrackKey.normalize(track.title)
+        guard !t.isEmpty else { return nil }
+        return names.first { n in
+            n.norm.contains(t) && (a.isEmpty || n.norm.contains(a))
+        }?.url
     }
 
     /// Finds the on-disk file URL for a given track in the folder
@@ -103,27 +123,41 @@ struct DestinationTrackIndex: Sendable {
         }
 
         let fileURLs = Self.collectAudioFiles(in: folder)
-        var keys: Set<String> = []
-
-        for fileURL in fileURLs {
-            if let tagged = await readTags(url: fileURL) {
-                let a = tagged.artist.trimmingCharacters(in: .whitespacesAndNewlines)
-                let t = tagged.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !a.isEmpty, !t.isEmpty {
-                    keys.insert(TrackKey.canonicalKey(artist: a, title: t))
-                    continue
+        // Read tags concurrently; AVAsset loading is I/O bound.
+        let tagged: [(URL, (artist: String, title: String)?)] = await withTaskGroup(of: [(URL, (artist: String, title: String)?)].self) { group in
+            let chunk = max(1, fileURLs.count / 8 + 1)
+            for start in stride(from: 0, to: fileURLs.count, by: chunk) {
+                let slice = Array(fileURLs[start..<min(fileURLs.count, start + chunk)])
+                group.addTask {
+                    var out: [(URL, (artist: String, title: String)?)] = []
+                    for u in slice { out.append((u, await readTags(url: u))) }
+                    return out
                 }
             }
-
-            if let parsed = parseFilenameArtistTitle(fileURL.lastPathComponent) {
-                keys.insert(TrackKey.canonicalKey(artist: parsed.artist, title: parsed.title))
-            }
+            var all: [(URL, (artist: String, title: String)?)] = []
+            for await part in group { all += part }
+            return all
         }
 
-        return DestinationTrackIndex(keys: keys)
+        var index = DestinationTrackIndex()
+        for (fileURL, tags) in tagged.sorted(by: { $0.0.path < $1.0.path }) {
+            // Index both the tag key and the filename key: yt-dlp embeds the video's own
+            // metadata, which often differs from the playlist's artist/title.
+            if let tags {
+                let a = tags.artist.trimmingCharacters(in: .whitespacesAndNewlines)
+                let t = tags.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !a.isEmpty, !t.isEmpty { index.insert(artist: a, title: t, file: fileURL) }
+            }
+            if let parsed = parseFilenameArtistTitle(fileURL.lastPathComponent) {
+                index.insert(artist: parsed.artist, title: parsed.title, file: fileURL)
+            } else {
+                index.names.append((TrackKey.normalize(fileURL.deletingPathExtension().lastPathComponent), fileURL))
+            }
+        }
+        return index
     }
 
-    private static func collectAudioFiles(in folder: URL) -> [URL] {
+    static func collectAudioFiles(in folder: URL) -> [URL] {
         let exts = Set(["mp3", "m4a", "aac", "opus", "ogg", "flac", "wav", "webm", "mp4"])
         guard let enumerator = FileManager.default.enumerator(
             at: folder,

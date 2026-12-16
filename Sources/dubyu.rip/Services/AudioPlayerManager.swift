@@ -2,20 +2,36 @@ import AVFoundation
 import Foundation
 import Combine
 
+/// High-frequency playback position, split out so 10 Hz ticks only re-render the scrubber.
+@MainActor
+final class PlaybackClock: ObservableObject {
+    @Published var currentTime: Double = 0.0
+    @Published var duration: Double = 0.0
+}
+
 @MainActor
 final class AudioPlayerManager: ObservableObject {
     @Published var activeTrackId: String?
     @Published var isPlaying: Bool = false
-    @Published var currentTime: Double = 0.0
-    @Published var duration: Double = 0.0
-    @Published var isScrubbing: Bool = false
+    var isScrubbing: Bool = false
+    let clock = PlaybackClock()
+
+    var currentTime: Double {
+        get { clock.currentTime }
+        set { clock.currentTime = newValue }
+    }
+
+    var duration: Double {
+        get { clock.duration }
+        set { clock.duration = newValue }
+    }
 
     private var player: AVPlayer?
     private var timeObserverToken: Any?
     private var endObserver: AnyCancellable?
 
     func togglePlay(trackId: String, fileURL: URL) {
-        if activeTrackId == trackId, let player = player {
+        if activeTrackId == trackId, player != nil {
             if isPlaying {
                 pause()
             } else {
@@ -49,8 +65,8 @@ final class AudioPlayerManager: ObservableObject {
         // Periodic time observer
         let interval = CMTime(seconds: 0.1, preferredTimescale: 600)
         timeObserverToken = newPlayer.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            guard let self = self else { return }
-            if !self.isScrubbing {
+            MainActor.assumeIsolated {
+                guard let self, !self.isScrubbing else { return }
                 let secs = CMTimeGetSeconds(time)
                 if secs.isFinite && secs >= 0 {
                     self.currentTime = secs

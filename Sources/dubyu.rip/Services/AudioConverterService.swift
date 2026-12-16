@@ -97,26 +97,14 @@ public actor AudioConverterService {
         args.append(contentsOf: format.ffmpegArgs)
         args.append(outputURL.path)
 
-        let process = Process()
-        let pipe = Pipe()
-        let errPipe = Pipe()
-        process.executableURL = ffmpeg
-        process.arguments = args
-        process.standardOutput = pipe
-        process.standardError = errPipe
-        process.standardInput = FileHandle.nullDevice
-
-        try process.run()
         onProgress?(0.2)
-        process.waitUntilExit()
-
-        if process.terminationStatus != 0 {
-            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-            let errMsg = String(decoding: errData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let result = try await ProcessRunner.run(ffmpeg, ["-nostdin", "-hide_banner"] + args)
+        if result.status != 0 {
+            let errMsg = result.stderrString.trimmingCharacters(in: .whitespacesAndNewlines)
             throw NSError(
                 domain: "AudioConverter",
-                code: Int(process.terminationStatus),
-                userInfo: [NSLocalizedDescriptionKey: errMsg.isEmpty ? "ffmpeg exited with code \(process.terminationStatus)" : errMsg]
+                code: Int(result.status),
+                userInfo: [NSLocalizedDescriptionKey: errMsg.isEmpty ? "ffmpeg exited with code \(result.status)" : String(errMsg.suffix(400))]
             )
         }
 
