@@ -29,11 +29,12 @@ final class AppSecretsTests: XCTestCase {
     }
 
     func testCleanPEM() {
-        let raw = "  -----BEGIN PRIVATE KEY-----\\nMIGTAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBHkwdwIBAQQg\\n-----END PRIVATE KEY-----  "
+        let raw = "  -----BEGIN PRIVATE KEY-----\\nTEST_DUMMY_MOCK_PRIVATE_KEY_DATA\\n-----END PRIVATE KEY-----  "
         let cleaned = AppSecretsLoader.cleanPEM(raw)
         XCTAssertFalse(cleaned.contains("\\n"))
         XCTAssertTrue(cleaned.contains("\n"))
         XCTAssertTrue(cleaned.hasPrefix("-----BEGIN PRIVATE KEY-----"))
+        XCTAssertTrue(cleaned.contains("TEST_DUMMY_MOCK_PRIVATE_KEY_DATA"))
     }
 
     func testAudioFormatCases() {
