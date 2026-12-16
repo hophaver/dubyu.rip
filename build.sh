@@ -31,6 +31,15 @@ if [[ -d "${ROOT}/Sources/dubyu.rip/Resources" ]]; then
     cp -R "${ROOT}/Sources/dubyu.rip/Resources/"* "${RESOURCES_DIR}/"
 fi
 
+# SwiftPM's generated resource bundle (Bundle.module) must ship inside Contents/Resources
+RESOURCE_BUNDLE="$(swift build -c release --show-bin-path)/dubyu.rip_dubyu.rip.bundle"
+if [[ -d "${RESOURCE_BUNDLE}" ]]; then
+    cp -R "${RESOURCE_BUNDLE}" "${RESOURCES_DIR}/"
+else
+    echo "error: SwiftPM resource bundle not found at ${RESOURCE_BUNDLE}" >&2
+    exit 1
+fi
+
 echo "==> Applying ad-hoc code signature..."
 codesign --force --deep --sign - "${APP_BUNDLE}" || true
 
