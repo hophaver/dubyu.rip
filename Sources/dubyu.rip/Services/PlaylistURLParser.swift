@@ -9,6 +9,10 @@ struct ParsedAppleMusicPlaylist: Sendable {
     let playlistId: String
 }
 
+struct ParsedWebLink: Sendable {
+    let url: String
+}
+
 struct ParsedSoundCloudPlaylist: Sendable {
     let url: String
     let user: String?
@@ -24,7 +28,7 @@ enum PlaylistURLParserError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unsupportedURL:
-            return "Unsupported URL. Paste an open.spotify.com, music.apple.com, or soundcloud.com link."
+            return "Unsupported URL. Paste an open.spotify.com, music.apple.com, soundcloud.com or YouTube link."
         case .couldNotFindSpotifyPlaylistId:
             return "Could not find a Spotify playlist id in the URL."
         case .couldNotFindAppleMusicIds:
@@ -48,7 +52,42 @@ enum PlaylistURLParser {
         if (try? parseSoundCloud(trimmed)) != nil {
             return .soundCloud
         }
+        if (try? parseWebLink(trimmed)) != nil {
+            return .web
+        }
         return nil
+    }
+
+    /// Direct media links yt-dlp can resolve to tracks: YouTube, YouTube Music and Bandcamp.
+    static func parseWebLink(_ raw: String) throws -> ParsedWebLink {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.contains("://") &&
+            (trimmed.hasPrefix("youtube.com") || trimmed.hasPrefix("www.youtube.com") || trimmed.hasPrefix("music.youtube.com") || trimmed.hasPrefix("youtu.be")) {
+            trimmed = "https://" + trimmed
+        }
+        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host?.lowercased() else {
+            throw PlaylistURLParserError.unsupportedURL
+        }
+        let isYouTube = host == "youtube.com" || host.hasSuffix(".youtube.com") || host == "youtu.be"
+        let isBandcamp = host == "bandcamp.com" || host.hasSuffix(".bandcamp.com")
+        guard isYouTube || isBandcamp else {
+            throw PlaylistURLParserError.unsupportedURL
+        }
+        // Require something resolvable: a watch/playlist query, a short id, or a bandcamp path.
+        let path = url.path
+        let query = url.query ?? ""
+        if host == "youtu.be" {
+            guard path.count > 1 else { throw PlaylistURLParserError.unsupportedURL }
+        } else if isYouTube {
+            guard query.contains("v=") || query.contains("list=") || path.hasPrefix("/playlist") || path.hasPrefix("/shorts/") else {
+                throw PlaylistURLParserError.unsupportedURL
+            }
+        } else {
+            guard path.count > 1 else { throw PlaylistURLParserError.unsupportedURL }
+        }
+        return ParsedWebLink(url: trimmed)
     }
 
     static func parseSpotify(_ raw: String) throws -> ParsedSpotifyPlaylist {

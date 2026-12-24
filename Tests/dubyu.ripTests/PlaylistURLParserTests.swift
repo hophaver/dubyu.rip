@@ -85,7 +85,11 @@ final class PlaylistURLParserTests: XCTestCase {
         XCTAssertEqual(PlaylistURLParser.detectSource("https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb"), .appleMusic)
         XCTAssertEqual(PlaylistURLParser.detectSource("https://soundcloud.com/marshmellomusic/sets/joytime-iii"), .soundCloud)
         XCTAssertNil(PlaylistURLParser.detectSource(""))
-        XCTAssertNil(PlaylistURLParser.detectSource("https://youtube.com/watch?v=123"))
+        XCTAssertEqual(PlaylistURLParser.detectSource("https://youtube.com/watch?v=123"), .web)
+        XCTAssertEqual(PlaylistURLParser.detectSource("https://music.youtube.com/playlist?list=PL123"), .web)
+        XCTAssertEqual(PlaylistURLParser.detectSource("https://youtu.be/dQw4w9WgXcQ"), .web)
+        XCTAssertNil(PlaylistURLParser.detectSource("https://youtube.com/"))
+        XCTAssertNil(PlaylistURLParser.detectSource("https://example.com/watch?v=123"))
     }
 
     func testParseInvalidURLThrows() {

@@ -8,16 +8,45 @@ struct SettingsView: View {
 
     private enum SettingsTab: String, CaseIterable, Identifiable {
         case general = "General"
+        case downloads = "Downloads"
+        case matching = "Matching"
+        case appearance = "Appearance"
         case spotify = "Spotify"
         case appleMusic = "Apple Music"
         case soundCloud = "SoundCloud"
         case activityLog = "Activity Log"
 
         var id: String { rawValue }
+
+        var systemImage: String {
+            switch self {
+            case .general: return "gearshape"
+            case .downloads: return "arrow.down.circle"
+            case .matching: return "scope"
+            case .appearance: return "paintpalette"
+            case .spotify: return "music.note"
+            case .appleMusic: return "apple.logo"
+            case .soundCloud: return "waveform"
+            case .activityLog: return "text.alignleft"
+            }
+        }
     }
 
     @State private var selectedTab: SettingsTab = .general
-    @State private var showResetAlert = false
+    @State private var resetConfirmText = ""
+    @State private var showResetConfirm = false
+
+    // Connection tests
+    @State private var spotifyTesting = false
+    @State private var spotifyTestResult: String?
+    @State private var spotifyTestOK = false
+    @State private var appleTesting = false
+    @State private var appleTestResult: String?
+    @State private var appleTestOK = false
+
+    // Activity log filters
+    @State private var logSearch = ""
+    @State private var logErrorsOnly = false
 
     // Spotify inputs
     @State private var spotifyClientId: String = ""
@@ -38,23 +67,25 @@ struct SettingsView: View {
             Color(nsColor: .windowBackgroundColor)
                 .ignoresSafeArea()
 
-            VStack(alignment: .leading, spacing: 14) {
-                // Header
-                HStack(alignment: .center) {
-                    HStack(spacing: 9) {
+            HStack(spacing: 0) {
+                // Sidebar
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
                         if let iconURL = Bundle.module.url(forResource: "HeaderIcon", withExtension: "png") ?? Bundle.main.url(forResource: "HeaderIcon", withExtension: "png"),
                            let nsImg = NSImage(contentsOf: iconURL) {
                             Image(nsImage: nsImg)
                                 .resizable()
                                 .scaledToFit()
-                                .frame(width: 24, height: 24)
-                        } else {
-                            Image(systemName: "waveform.circle.fill")
-                                .font(.system(size: 22, weight: .semibold))
-                                .foregroundStyle(.tint)
+                                .frame(width: 22, height: 22)
                         }
                         Text("Settings")
-                            .font(.title3.weight(.bold))
+                            .font(.headline)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 10)
+
+                    ForEach(SettingsTab.allCases) { tab in
+                        sidebarButton(tab)
                     }
 
                     Spacer()
@@ -64,63 +95,231 @@ struct SettingsView: View {
                         dismiss()
                     }
                     .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+                    .controlSize(.regular)
                     .keyboardShortcut(.defaultAction)
+                    .frame(maxWidth: .infinity)
                 }
+                .padding(12)
+                .frame(width: 170)
+                .background(Color.secondary.opacity(0.06))
 
-                // Segmented Tab Selector
-                Picker("Tab", selection: $selectedTab) {
-                    ForEach(SettingsTab.allCases) { tab in
-                        Text(tab.rawValue).tag(tab)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                Divider()
 
-                // Detail Content Card
-                VStack(alignment: .leading, spacing: 0) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            switch selectedTab {
-                            case .general:
-                                generalSettingsSection
-                            case .spotify:
-                                spotifySettingsSection
-                            case .appleMusic:
-                                appleMusicSettingsSection
-                            case .soundCloud:
-                                soundCloudSettingsSection
-                            case .activityLog:
-                                activityLogSection
-                            }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        switch selectedTab {
+                        case .general:
+                            generalSettingsSection
+                        case .downloads:
+                            downloadsSection
+                        case .matching:
+                            matchingSection
+                        case .appearance:
+                            appearanceSection
+                        case .spotify:
+                            spotifySettingsSection
+                        case .appleMusic:
+                            appleMusicSettingsSection
+                        case .soundCloud:
+                            soundCloudSettingsSection
+                        case .activityLog:
+                            activityLogSection
                         }
-                        .padding(16)
                     }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(nsColor: .textBackgroundColor))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 1)
-                )
             }
-            .padding(18)
         }
-        .frame(width: 520, height: 580)
-        .alert("Reset Application & Settings?", isPresented: $showResetAlert) {
-            Button("Reset & Restart", role: .destructive) {
-                model.resetApplicationAndRelaunch()
-            }
-            Button("Cancel", role: .cancel) { }
-        } message: {
-            Text("This will delete all saved Spotify/Apple Music credentials, preferences, and download history, and restart dubyu.rip from scratch with the first-launch setup tour.")
-        }
+        .frame(width: 740, height: 600)
         .onAppear {
             loadCurrentSecrets()
         }
         .onDisappear {
             model.refreshConfiguredSources()
+        }
+    }
+
+    private func sidebarButton(_ tab: SettingsTab) -> some View {
+        let isOn = selectedTab == tab
+        return Button {
+            selectedTab = tab
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: tab.systemImage)
+                    .frame(width: 18)
+                Text(tab.rawValue)
+                Spacer(minLength: 0)
+            }
+            .font(.callout.weight(isOn ? .semibold : .regular))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .foregroundStyle(isOn ? Color.white : Color.primary)
+            .background(isOn ? Color.accentColor : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    private func sectionHeader(_ title: String, _ subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.headline)
+            Text(subtitle)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: - Downloads
+
+    private var downloadsSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            sectionHeader("Downloads", "How tracks are downloaded and what happens when they finish.")
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Simultaneous downloads")
+                    .font(.callout.weight(.medium))
+                Picker("Simultaneous downloads", selection: $model.concurrentDownloads) {
+                    ForEach(1...4, id: \.self) { n in
+                        Text(n == 1 ? "1 (one at a time)" : "\(n)").tag(n)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 320)
+                Text("2 is a good balance. Higher values are faster but more likely to be rate-limited.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("Put tracks in a folder named after the playlist", isOn: $model.createPlaylistSubfolder)
+                Toggle("Load links automatically when pasted or dropped", isOn: $model.autoLoadOnPaste)
+                Toggle("Show a notification when downloads finish", isOn: $model.notificationsEnabled)
+                Toggle("Play a sound when downloads finish", isOn: $model.playSoundOnFinish)
+                Toggle("Show dubyu.rip in the menu bar", isOn: $model.showMenuBarItem)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            Text("When the menu bar item is on, closing the window keeps the app running in the background.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Format & quality")
+                    .font(.callout.weight(.medium))
+                HStack(spacing: 10) {
+                    Picker("Format", selection: $model.format) {
+                        ForEach(AudioFormat.allCases) { f in Text(f.label).tag(f) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    Picker("Bitrate", selection: $model.audioBitrate) {
+                        ForEach(AudioBitrate.allCases) { b in Text(b.label).tag(b) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .disabled(!model.format.supportsBitrate)
+                }
+                Text("Bitrate applies to MP3, AAC and Opus. The source audio is already compressed, so values above ~256 kbps rarely sound better.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: - Matching
+
+    private var matchingSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            sectionHeader("Track Matching", "Controls how strictly search results must resemble the original song.")
+
+            Picker("Matching strictness", selection: $model.matchStrictness) {
+                ForEach(MatchStrictness.allCases) { m in Text(m.label).tag(m) }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 320)
+
+            Text(model.matchStrictness.detail)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("How a match is chosen")
+                    .font(.caption.weight(.semibold))
+                bullet("Length: results are compared with the track's length from the playlist. Anything much longer (long intro, extended cut) or shorter (preview) is rejected.")
+                bullet("Version: titles containing live, concert, remix, cover, karaoke, sped up, instrumental and similar words are rejected unless the song itself has that word.")
+                bullet("Source: auto-generated “Artist – Topic” uploads and official audio are preferred over music videos and lyric videos.")
+                bullet("Fallback: if nothing passes, the search is widened once; if there is still no confident match the track is marked failed so you can pick one with “Choose match…”.")
+            }
+            .padding(12)
+            .background(Color.secondary.opacity(0.06))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
+
+            Text("Tip: right-click any track and choose “Wrong version — find another…” to blacklist what was downloaded and search again, or “Choose match…” to pick from the results yourself.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func bullet(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Text("•").foregroundStyle(.secondary)
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: - Appearance
+
+    private var appearanceSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            sectionHeader("Appearance", "Make dubyu.rip look the way you like.")
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Theme").font(.callout.weight(.medium))
+                Picker("Theme", selection: $model.appearanceChoice) {
+                    ForEach(AppearanceChoice.allCases) { a in Text(a.label).tag(a) }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 280)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Accent colour").font(.callout.weight(.medium))
+                HStack(spacing: 10) {
+                    ForEach(AccentChoice.allCases) { choice in
+                        Button {
+                            model.accentChoice = choice
+                        } label: {
+                            Circle()
+                                .fill(choice.color)
+                                .frame(width: 24, height: 24)
+                                .overlay(
+                                    Circle()
+                                        .stroke(Color.primary.opacity(model.accentChoice == choice ? 0.9 : 0), lineWidth: 2)
+                                        .padding(-3)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .help(choice.label)
+                        .accessibilityLabel("\(choice.label) accent")
+                        .accessibilityAddTraits(model.accentChoice == choice ? .isSelected : [])
+                    }
+                }
+            }
         }
     }
 
@@ -132,7 +331,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Spotify API Credentials")
                         .font(.headline)
-                    Text("Required for loading public Spotify playlist tracks.")
+                    Text("Optional: public playlists load without keys, but credentials are faster and also provide track lengths and cover art.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -207,6 +406,27 @@ struct SettingsView: View {
                 .disabled(spotifyClientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                           spotifyClientSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
+                Button {
+                    spotifyTesting = true
+                    spotifyTestResult = nil
+                    let id = spotifyClientId
+                    let secret = spotifyClientSecret
+                    Task {
+                        let error = await model.testSpotifyConnection(clientId: id, clientSecret: secret)
+                        spotifyTestOK = (error == nil)
+                        spotifyTestResult = error ?? "Connected — these credentials work."
+                        spotifyTesting = false
+                    }
+                } label: {
+                    if spotifyTesting {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label("Test Connection", systemImage: "bolt.horizontal")
+                    }
+                }
+                .controlSize(.small)
+                .disabled(spotifyTesting)
+
                 if AppSecretsLoader.isSpotifyConfigured() {
                     Button("Clear", role: .destructive) {
                         AppSecretsLoader.clearSpotify()
@@ -224,6 +444,12 @@ struct SettingsView: View {
                 Text(spotifyStatus)
                     .font(.caption)
                     .foregroundStyle(.green)
+            }
+
+            if let result = spotifyTestResult {
+                Label(result, systemImage: spotifyTestOK ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                    .font(.caption)
+                    .foregroundStyle(spotifyTestOK ? Color.green : Color.red)
             }
 
             Divider()
@@ -314,6 +540,28 @@ struct SettingsView: View {
                           appleKeyId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                           applePrivateKeyPEM.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
+                Button {
+                    appleTesting = true
+                    appleTestResult = nil
+                    let team = appleTeamId
+                    let key = appleKeyId
+                    let pem = applePrivateKeyPEM
+                    Task {
+                        let error = await model.testAppleMusicConnection(teamId: team, keyId: key, privateKeyPEM: pem)
+                        appleTestOK = (error == nil)
+                        appleTestResult = error ?? "Connected — this key works."
+                        appleTesting = false
+                    }
+                } label: {
+                    if appleTesting {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label("Test Connection", systemImage: "bolt.horizontal")
+                    }
+                }
+                .controlSize(.small)
+                .disabled(appleTesting)
+
                 if AppSecretsLoader.isAppleMusicConfigured() {
                     Button("Clear", role: .destructive) {
                         AppSecretsLoader.clearAppleMusic()
@@ -332,6 +580,12 @@ struct SettingsView: View {
                 Text(appleStatus)
                     .font(.caption)
                     .foregroundStyle(.green)
+            }
+
+            if let result = appleTestResult {
+                Label(result, systemImage: appleTestOK ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                    .font(.caption)
+                    .foregroundStyle(appleTestOK ? Color.green : Color.red)
             }
 
             Divider()
@@ -665,58 +919,95 @@ struct SettingsView: View {
 
             Divider()
 
-            // Reset Application Data
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
+            // Danger zone
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Reset Application Data")
+                        Label("Danger Zone", systemImage: "exclamationmark.triangle.fill")
                             .font(.callout.weight(.semibold))
                             .foregroundStyle(.red)
-                        Text("Clears all configured credentials (Spotify & Apple Music), preferences, and history, and restarts the app with a fresh first-launch onboarding experience.")
+                        Text("Reset Application Data clears all configured credentials (Spotify & Apple Music), preferences and history, then restarts the app with the first-launch tour.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    Spacer()
-                    Button("Reset & Relaunch…", role: .destructive) {
-                        showResetAlert = true
+                    Spacer(minLength: 8)
+                    if !showResetConfirm {
+                        Button("Reset & Relaunch…", role: .destructive) {
+                            showResetConfirm = true
+                            resetConfirmText = ""
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                }
+
+                if showResetConfirm {
+                    HStack(spacing: 8) {
+                        TextField("Type RESET to confirm", text: $resetConfirmText)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: 200)
+                        Button("Reset & Relaunch", role: .destructive) {
+                            model.resetApplicationAndRelaunch()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.red)
+                        .controlSize(.small)
+                        .disabled(resetConfirmText.trimmingCharacters(in: .whitespaces).uppercased() != "RESET")
+                        Button("Cancel") {
+                            showResetConfirm = false
+                            resetConfirmText = ""
+                        }
+                        .controlSize(.small)
+                    }
                 }
             }
-            .padding(10)
+            .padding(12)
             .background(Color.red.opacity(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(Color.red.opacity(0.2), lineWidth: 1)
+                RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
+                    .stroke(Color.red.opacity(0.35), lineWidth: 1)
             )
         }
     }
 
     // MARK: - Activity Log Section
 
+    private var visibleLogLines: [String] {
+        model.logLines.filter { line in
+            if logErrorsOnly {
+                let l = line.lowercased()
+                let isProblem = l.contains("error") || l.contains("failed") || l.contains("no confident") || l.contains("[user report]") || l.contains("warning")
+                if !isProblem { return false }
+            }
+            if !logSearch.isEmpty && !line.localizedCaseInsensitiveContains(logSearch) { return false }
+            return true
+        }
+    }
+
     private var activityLogSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Activity Log")
-                        .font(.headline)
-                    Text("Process output and download diagnostics.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                sectionHeader("Activity Log", "Process output and download diagnostics.")
                 Spacer()
-                if !model.logText.isEmpty {
+                if !model.logLines.isEmpty {
                     Button {
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(model.logText, forType: .string)
+                        NSPasteboard.general.setString(visibleLogLines.joined(separator: "\n"), forType: .string)
                         logCopied = true
                         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                             logCopied = false
                         }
                     } label: {
-                        Label(logCopied ? "Copied" : "Copy Log", systemImage: logCopied ? "checkmark" : "doc.on.doc")
+                        Label(logCopied ? "Copied" : "Copy", systemImage: logCopied ? "checkmark" : "doc.on.doc")
+                    }
+                    .controlSize(.small)
+
+                    Button {
+                        exportLog()
+                    } label: {
+                        Label("Export…", systemImage: "square.and.arrow.up")
                     }
                     .controlSize(.small)
 
@@ -727,20 +1018,50 @@ struct SettingsView: View {
                 }
             }
 
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField("Filter log", text: $logSearch)
+                        .textFieldStyle(.plain)
+                        .font(.callout)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(Color.secondary.opacity(0.1))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous))
+
+                Toggle("Problems only", isOn: $logErrorsOnly)
+                    .toggleStyle(.checkbox)
+                    .font(.caption)
+            }
+
             ScrollView {
-                Text(model.logText.isEmpty ? "No log activity recorded yet." : model.logText)
+                Text(visibleLogLines.isEmpty ? "No matching log activity." : visibleLogLines.joined(separator: "\n"))
                     .font(.system(.caption, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
                     .textSelection(.enabled)
             }
-            .frame(minHeight: 280)
+            .frame(minHeight: 340)
             .background(Color(nsColor: .controlBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 8)
+                RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
                     .stroke(Color(nsColor: .separatorColor).opacity(0.4), lineWidth: 1)
             )
+        }
+    }
+
+    private func exportLog() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "dubyu.rip-log.txt"
+        panel.canCreateDirectories = true
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            let header = "dubyu.rip \(updater.currentVersion) — activity log exported \(Date().formatted())\n\n"
+            try? (header + model.logText).write(to: url, atomically: true, encoding: .utf8)
         }
     }
 
