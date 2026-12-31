@@ -267,6 +267,27 @@ actor SpotifyPlaylistService {
         throw SpotifyPlaylistError.notPublicOrInvalid
     }
 
+    // MARK: - Catalogue search
+
+    func searchTracks(query: String, market: String?, credentials: SpotifyCredentials) async throws -> [SpotifyCatalogueTrack] {
+        let token = try await ensureToken(credentials: credentials)
+        guard let url = SpotifyCatalogue.searchURL(query: query, market: market) else { throw SpotifyPlaylistError.decoding }
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        var (data, response) = try await URLSession.shared.data(for: request)
+        // Large queues can hit the rate limit: wait once if Spotify asks for a short pause.
+        if let http = response as? HTTPURLResponse, http.statusCode == 429,
+           let wait = http.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init), wait <= 10 {
+            try await Task.sleep(nanoseconds: UInt64(max(wait, 1) * 1_000_000_000))
+            (data, response) = try await URLSession.shared.data(for: request)
+        }
+        guard let http = response as? HTTPURLResponse, (200 ... 299).contains(http.statusCode) else {
+            throw SpotifyPlaylistError.http((response as? HTTPURLResponse)?.statusCode ?? -1, String(data: data, encoding: .utf8))
+        }
+        return try SpotifyCatalogue.parseSearch(data)
+    }
+
     private func ensureToken(credentials: SpotifyCredentials) async throws -> String {
         if let t = accessToken, let exp = tokenExpiry, exp > Date().addingTimeInterval(60) {
             return t
