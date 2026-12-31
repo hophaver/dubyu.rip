@@ -99,6 +99,7 @@ final class AppViewModel: ObservableObject {
     @Published var showAudioConverter = false
     @Published var showOnboarding = false
     @Published var showTracklistEditor = false
+    @Published var showSpotifyImport = false
     @Published var tracklistDraft: String = ""
     @Published var configuredSources: [PlaylistSource] = []
     @Published var totalTracksDownloaded: Int = 0
@@ -110,6 +111,7 @@ final class AppViewModel: ObservableObject {
 
     let log = ActivityLog()
     let audioPlayer = AudioPlayerManager()
+    let spotifyImport = SpotifyImportController()
 
     var tracks: [Track] { items.map(\.track) }
 
@@ -724,6 +726,42 @@ final class AppViewModel: ObservableObject {
     func cancelFullSet() {
         setDownloadTask?.cancel()
         setDownload = .idle
+    }
+
+    // MARK: - Add to Spotify
+
+    var hasFilesOnDisk: Bool { items.contains { $0.fileURL != nil } }
+
+    func addToSpotify(_ item: QueueItem) { startSpotifyImport([item].compactMap { Self.spotifyItem($0) }) }
+
+    func addAllToSpotify() { startSpotifyImport(items.compactMap { Self.spotifyItem($0) }) }
+
+    func addFullSetToSpotify() {
+        guard case .set(let info) = mode, case .done(let file) = setDownload else { return }
+        let item = SpotifyImportItem(id: "full-set", title: info.title, artist: info.uploader, fileURL: file)
+        startSpotifyImport([item], checkCatalogue: false)
+    }
+
+    private static func spotifyItem(_ item: QueueItem) -> SpotifyImportItem? {
+        item.fileURL.map {
+            SpotifyImportItem(id: item.id, title: item.track.title, artist: item.track.artistName, fileURL: $0)
+        }
+    }
+
+    private func startSpotifyImport(_ candidates: [SpotifyImportItem], checkCatalogue: Bool = true) {
+        let onDisk = candidates.filter { FileManager.default.fileExists(atPath: $0.fileURL.path) }
+        guard !onDisk.isEmpty else {
+            statusMessage = "File not found on disk."
+            return
+        }
+        spotifyImport.start(
+            onDisk,
+            checkCatalogue: checkCatalogue,
+            catalogue: spotifyService,
+            credentials: try? AppSecretsLoader.spotify(),
+            outputFolder: destinationURL
+        )
+        showSpotifyImport = true
     }
 
     // MARK: - Helpers

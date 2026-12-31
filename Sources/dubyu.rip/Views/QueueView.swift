@@ -46,6 +46,13 @@ struct QueueHeader: View {
                 SetDownloadButton()
             }
 
+            if model.hasFilesOnDisk {
+                Button { model.addAllToSpotify() } label: {
+                    Label("Add all to Spotify", systemImage: "square.and.arrow.up")
+                }
+                .help("Prepare every track on disk for Spotify's import")
+            }
+
             if model.isDownloading {
                 Button(role: .destructive) { model.cancelDownloads() } label: {
                     Label("Stop", systemImage: "stop.fill")
@@ -99,9 +106,16 @@ struct SetDownloadButton: View {
             }
             .help("Cancel set download")
         case .done(let url):
-            Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {
+            // A click still shows the file; the arrow opens the menu.
+            Menu {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                Button("Add to Spotify") { model.addFullSetToSpotify() }
+            } label: {
                 Label("Set saved", systemImage: "checkmark")
+            } primaryAction: {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
             }
+            .fixedSize()
             .help(url.lastPathComponent)
         }
     }

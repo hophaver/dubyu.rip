@@ -49,6 +49,9 @@ struct ContentView: View {
         .sheet(isPresented: $model.showTracklistEditor) {
             TracklistEditorView().environmentObject(model)
         }
+        .sheet(isPresented: $model.showSpotifyImport, onDismiss: { model.spotifyImport.cancel() }) {
+            SpotifyImportView(importer: model.spotifyImport)
+        }
     }
 }
 

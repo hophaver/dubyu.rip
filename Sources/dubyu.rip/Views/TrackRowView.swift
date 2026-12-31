@@ -142,6 +142,9 @@ private struct RowActions: View {
             if item.status.isActive || (item.task != nil && item.status == .queued) {
                 small("xmark", help: "Cancel") { model.cancel(item) }
             } else {
+                if item.fileURL != nil {
+                    small("square.and.arrow.up", help: "Add to Spotify") { model.addToSpotify(item) }
+                }
                 switch item.status {
                 case .failed, .cancelled:
                     small("arrow.clockwise", help: "Retry") { model.retry(item) }
@@ -174,6 +177,7 @@ private struct RowMenu: View {
     var body: some View {
         if item.fileURL != nil {
             Button("Show in Finder") { model.reveal(item) }
+            Button("Add to Spotify") { model.addToSpotify(item) }
             Button("Re-analyze Key & BPM") { model.analyze(item, force: true) }
             Button("Wrong Match: Find Another") { model.reDownloadTrack(item) }
             Divider()

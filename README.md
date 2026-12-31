@@ -21,6 +21,16 @@ macOS SwiftUI app: paste a **playlist**, a **DJ set / mix link** or a **tracklis
 - **cobalt** (optional): fallback when yt-dlp fails, and for links yt-dlp can’t read. Settings → Cobalt: instance URL and optional `Api-Key` / `Bearer` token. The hosted `api.cobalt.tools` requires a browser Turnstile session (`error.api.auth.jwt.missing`), so point it at your own instance ([run an instance](https://github.com/imputnet/cobalt/blob/main/docs/run-an-instance.md)).
 - Audio converter, removable-drive detection, onboarding tour, GitHub updater.
 
+## Add to Spotify
+
+Prepares files for Spotify's own **Import to Library**; you do the import yourself. Use **Add to Spotify** on a track, **Add all to Spotify** for the queue, or the arrow next to **Set saved** for a full set.
+
+1. With Spotify credentials set, each track is looked up in Spotify's catalogue first (not for full sets). For every match you choose: save the Spotify version, or upload yours.
+2. Files are copied to `~/Music/dubyu.rip Spotify Import/Batch-…`. MP3, M4A and AAC keep their audio as it is; everything else becomes a 320 kbps MP3. Your originals are never touched, and the next batch removes the previous copies.
+3. Spotify and Finder open, and the folder path is on the clipboard. In Spotify: Create > Import to Library > Import, press ⌘⇧G, paste, select all, Open.
+
+Spotify is [rolling the import out gradually](https://support.spotify.com/us/article/importing-local-files/) and caps it by hours of audio, so the option can be missing on your account.
+
 ## Requirements
 
 - macOS 14+, Swift 5.9+ / Xcode 15+.
