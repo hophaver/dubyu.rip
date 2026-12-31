@@ -169,6 +169,11 @@ struct DestinationTrackIndex: Sendable {
 
         var out: [URL] = []
         while let item = enumerator.nextObject() as? URL {
+            // Copies staged for Spotify are temporary, never a track's file.
+            if item.lastPathComponent == SpotifyStagingService.folderName {
+                enumerator.skipDescendants()
+                continue
+            }
             guard let rv = try? item.resourceValues(forKeys: [.isRegularFileKey]), rv.isRegularFile == true else {
                 continue
             }

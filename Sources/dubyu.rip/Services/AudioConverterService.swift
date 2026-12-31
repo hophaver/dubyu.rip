@@ -77,6 +77,8 @@ public actor AudioConverterService {
         file: ConverterFileItem,
         to format: ConverterAudioFormat,
         outputDirectory: URL,
+        outputBaseName: String? = nil,
+        extraArgs: [String] = [],
         onProgress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> URL {
         guard let ffmpeg = ToolLocator.ffmpegExecutableURL() else {
@@ -89,12 +91,13 @@ public actor AudioConverterService {
 
         try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
 
-        let baseName = file.url.deletingPathExtension().lastPathComponent
+        let baseName = outputBaseName ?? file.url.deletingPathExtension().lastPathComponent
         let outputFileName = "\(baseName).\(format.fileExtension)"
         let outputURL = outputDirectory.appendingPathComponent(outputFileName)
 
         var args = ["-y", "-i", file.url.path]
         args.append(contentsOf: format.ffmpegArgs)
+        args.append(contentsOf: extraArgs)
         args.append(outputURL.path)
 
         onProgress?(0.2)
